@@ -1,11 +1,13 @@
 import { create } from 'zustand';
-import type { Prompt, CategoryFilter, CreatePromptData } from './types';
+import type { Prompt, CategoryFilter, CreatePromptData, SortOption } from './types';
 
 interface PromptStore {
   prompts: Prompt[];
   selectedPrompt: Prompt | null;
   searchQuery: string;
   categoryFilter: CategoryFilter;
+  sortBy: SortOption;
+  sidebarOpen: boolean;
   isCreateDialogOpen: boolean;
   isDetailSheetOpen: boolean;
   isGenerateDialogOpen: boolean;
@@ -20,6 +22,9 @@ interface PromptStore {
   setSelectedPrompt: (prompt: Prompt | null) => void;
   setSearchQuery: (query: string) => void;
   setCategoryFilter: (filter: CategoryFilter) => void;
+  setSortBy: (sort: SortOption) => void;
+  setSidebarOpen: (open: boolean) => void;
+  toggleSidebar: () => void;
   setCreateDialogOpen: (open: boolean) => void;
   setDetailSheetOpen: (open: boolean) => void;
   setGenerateDialogOpen: (open: boolean) => void;
@@ -34,6 +39,10 @@ interface PromptStore {
   deleteReferenceImage: (promptId: string, imageId: string) => Promise<boolean>;
   deleteReferenceVideo: (promptId: string, videoId: string) => Promise<boolean>;
   generateVideo: (promptId: string) => Promise<boolean>;
+
+  // Import/Export
+  exportData: () => Promise<void>;
+  importData: (data: { version: number; prompts: unknown[] }) => Promise<boolean>;
 }
 
 export const usePromptStore = create<PromptStore>((set, get) => ({
@@ -41,6 +50,8 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
   selectedPrompt: null,
   searchQuery: '',
   categoryFilter: 'all',
+  sortBy: 'newest',
+  sidebarOpen: false,
   isCreateDialogOpen: false,
   isDetailSheetOpen: false,
   isGenerateDialogOpen: false,
@@ -61,6 +72,13 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
   setSelectedPrompt: (prompt) => set({ selectedPrompt: prompt }),
   setSearchQuery: (query) => set({ searchQuery: query }),
   setCategoryFilter: (filter) => set({ categoryFilter: filter }),
+  setSortBy: (sort) => {
+    set({ sortBy: sort });
+    // Re-fetch with new sort
+    get().fetchPrompts();
+  },
+  setSidebarOpen: (open) => set({ sidebarOpen: open }),
+  toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
   setCreateDialogOpen: (open) => set({ isCreateDialogOpen: open, editingPrompt: open ? get().editingPrompt : null }),
   setDetailSheetOpen: (open) => set({ isDetailSheetOpen: open }),
   setGenerateDialogOpen: (open) => set({ isGenerateDialogOpen: open }),
@@ -70,7 +88,8 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
   fetchPrompts: async () => {
     set({ isLoading: true });
     try {
-      const res = await fetch('/api/prompts');
+      const sortBy = get().sortBy;
+      const res = await fetch(`/api/prompts?sort=${sortBy}`);
       if (!res.ok) throw new Error('Failed to fetch prompts');
       const data = await res.json();
       set({ prompts: data, isLoading: false });
@@ -133,7 +152,6 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
     try {
       const res = await fetch(`/api/prompts/${promptId}/reference-images/${imageId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete image');
-      // Refresh the prompt
       const updatedRes = await fetch(`/api/prompts/${promptId}`);
       if (updatedRes.ok) {
         const prompt = await updatedRes.json();
@@ -179,6 +197,45 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
       return true;
     } catch (error) {
       console.error('Failed to generate video:', error);
+      return false;
+    }
+  },
+
+  exportData: async () => {
+    try {
+      const res = await fetch('/api/import-export');
+      if (!res.ok) throw new Error('Failed to export data');
+      const data = await res.json();
+      const dateStr = new Date().toISOString().split('T')[0];
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ar-prompt-studio-export-${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Failed to export data:', error);
+      throw error;
+    }
+  },
+
+  importData: async (data) => {
+    try {
+      const res = await fetch('/api/import-export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error('Failed to import data');
+      const result = await res.json();
+      // Refresh prompts after import
+      await get().fetchPrompts();
+      return true;
+    } catch (error) {
+      console.error('Failed to import data:', error);
       return false;
     }
   },

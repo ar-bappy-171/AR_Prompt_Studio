@@ -35,6 +35,7 @@ export interface Tag {
 
 export interface Prompt {
   id: string;
+  serialNumber: number;
   title: string;
   promptText: string;
   negativePrompt: string;
@@ -55,7 +56,10 @@ export interface CreatePromptData {
   negativePrompt?: string;
   style?: string;
   category?: string;
+  serialNumber?: number;
   tags?: string[];
 }
 
 export type CategoryFilter = 'all' | 'cinematic' | 'animation' | 'abstract' | 'nature' | 'general';
+export type SortOption = 'newest' | 'oldest' | 'title-asc' | 'title-desc' | 'serial' | 'most-refs' | 'recently-updated';
+export type ThemeOption = 'dark' | 'light';

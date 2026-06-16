@@ -9,6 +9,7 @@ datasource db {
 
 model Prompt {
   id              String            @id @default(cuid())
+  serialNumber    Int               @default(0)
   title           String
   promptText      String
   negativePrompt  String            @default("")

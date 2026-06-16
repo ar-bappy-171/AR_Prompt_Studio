@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Hash } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/select';
 import { MediaUpload } from '@/components/media-upload';
 import { usePromptStore } from '@/lib/store';
+import { useTheme } from '@/lib/theme-provider';
 import type { Prompt, CreatePromptData } from '@/lib/types';
 import { toast } from 'sonner';
 
@@ -55,17 +56,33 @@ export function PromptDialog() {
     deleteReferenceImage,
     deleteReferenceVideo,
   } = usePromptStore();
+  const { theme } = useTheme();
 
   const [title, setTitle] = useState('');
   const [promptText, setPromptText] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [style, setStyle] = useState('');
   const [category, setCategory] = useState('general');
+  const [serialNumber, setSerialNumber] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   const isEditing = !!editingPrompt;
+
+  const accentBtnClass = theme === 'dark'
+    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+    : 'bg-blue-600 hover:bg-blue-500 text-white';
+
+  const accentOutlineClass = theme === 'dark'
+    ? 'border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10'
+    : 'border-blue-500/30 text-blue-600 hover:bg-blue-500/10';
+
+  const tagClass = theme === 'dark'
+    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
+    : 'bg-blue-500/10 text-blue-600 border-blue-500/20 hover:bg-blue-500/20';
+
+  const tagXClass = theme === 'dark' ? 'text-emerald-400/60' : 'text-blue-600/60';
 
   useEffect(() => {
     if (editingPrompt) {
@@ -74,6 +91,7 @@ export function PromptDialog() {
       setNegativePrompt(editingPrompt.negativePrompt || '');
       setStyle(editingPrompt.style || '');
       setCategory(editingPrompt.category || 'general');
+      setSerialNumber(editingPrompt.serialNumber ? String(editingPrompt.serialNumber) : '');
       setTags(editingPrompt.tags?.map((t) => t.name) || []);
     } else {
       resetForm();
@@ -86,6 +104,7 @@ export function PromptDialog() {
     setNegativePrompt('');
     setStyle('');
     setCategory('general');
+    setSerialNumber('');
     setTags([]);
     setTagInput('');
   };
@@ -126,6 +145,7 @@ export function PromptDialog() {
         negativePrompt: negativePrompt.trim() || undefined,
         style: style || undefined,
         category: category || undefined,
+        serialNumber: serialNumber ? parseInt(serialNumber, 10) || undefined : undefined,
         tags: tags.length > 0 ? tags : undefined,
       };
 
@@ -166,21 +186,39 @@ export function PromptDialog() {
         <DialogHeader>
           <DialogTitle>{isEditing ? 'Edit Prompt' : 'Create New Prompt'}</DialogTitle>
           <DialogDescription>
-            {isEditing ? 'Update your video generation prompt.' : 'Define your video generation prompt with reference materials.'}
+            {isEditing ? 'Update your AR generation prompt.' : 'Define your AR generation prompt with reference materials.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5 py-2">
-          {/* Title */}
-          <div className="space-y-1.5">
-            <Label htmlFor="title">Title</Label>
-            <Input
-              id="title"
-              placeholder="Enter prompt title..."
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="bg-secondary/50 border-border/50"
-            />
+          {/* Serial Number & Title */}
+          <div className="grid grid-cols-[100px_1fr] gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="serialNumber" className="flex items-center gap-1.5">
+                <Hash className="w-3.5 h-3.5" />
+                Serial #
+              </Label>
+              <Input
+                id="serialNumber"
+                placeholder="Auto"
+                value={serialNumber}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/[^0-9]/g, '');
+                  setSerialNumber(val);
+                }}
+                className="bg-secondary/50 border-border/50"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="title">Title</Label>
+              <Input
+                id="title"
+                placeholder="Enter prompt title..."
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="bg-secondary/50 border-border/50"
+              />
+            </div>
           </div>
 
           {/* Prompt Text */}
@@ -191,7 +229,7 @@ export function PromptDialog() {
             </div>
             <Textarea
               id="promptText"
-              placeholder="Describe the video you want to generate..."
+              placeholder="Describe the AR experience you want to generate..."
               value={promptText}
               onChange={(e) => setPromptText(e.target.value)}
               rows={5}
@@ -258,7 +296,7 @@ export function PromptDialog() {
                 size="sm"
                 variant="outline"
                 onClick={handleAddTag}
-                className="shrink-0 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
+                className={`shrink-0 ${accentOutlineClass}`}
               >
                 Add
               </Button>
@@ -269,11 +307,11 @@ export function PromptDialog() {
                   <Badge
                     key={tag}
                     variant="secondary"
-                    className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 cursor-pointer hover:bg-emerald-500/20 transition-colors"
+                    className={`${tagClass} cursor-pointer transition-colors`}
                     onClick={() => handleRemoveTag(tag)}
                   >
                     {tag}
-                    <span className="ml-1 text-emerald-400/60">×</span>
+                    <span className={`ml-1 ${tagXClass}`}>×</span>
                   </Badge>
                 ))}
               </div>
@@ -322,7 +360,7 @@ export function PromptDialog() {
           <Button
             onClick={handleSave}
             disabled={isSaving}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white min-w-[100px]"
+            className={`${accentBtnClass} min-w-[100px]`}
           >
             {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : isEditing ? 'Update' : 'Create'}
           </Button>

@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { usePromptStore } from '@/lib/store';
+import { useTheme } from '@/lib/theme-provider';
 import { toast } from 'sonner';
 
 export function GenerateDialog() {
@@ -22,9 +23,20 @@ export function GenerateDialog() {
     generateVideo,
     fetchPrompts,
   } = usePromptStore();
+  const { theme } = useTheme();
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+
+  const accentColor = theme === 'dark' ? 'emerald' : 'blue';
+  const sparklesIcon = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
+  const loaderIcon = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
+  const innerSparkle = theme === 'dark' ? 'text-emerald-300' : 'text-blue-400';
+  const successIcon = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
+  const successText = theme === 'dark' ? 'text-emerald-400' : 'text-blue-600';
+  const btnClass = theme === 'dark'
+    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+    : 'bg-blue-600 hover:bg-blue-500 text-white';
 
   const handleGenerate = async () => {
     if (!selectedPrompt) return;
@@ -57,7 +69,7 @@ export function GenerateDialog() {
       <DialogContent className="sm:max-w-md bg-card border-border/50">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-emerald-400" />
+            <Sparkles className={`w-5 h-5 ${sparklesIcon}`} />
             Generate Video
           </DialogTitle>
           <DialogDescription>
@@ -75,9 +87,9 @@ export function GenerateDialog() {
             {isGenerating && (
               <div className="flex flex-col items-center gap-3 py-6">
                 <div className="relative">
-                  <Loader2 className="w-10 h-10 text-emerald-400 animate-spin" />
+                  <Loader2 className={`w-10 h-10 ${loaderIcon} animate-spin`} />
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <Sparkles className="w-4 h-4 text-emerald-300" />
+                    <Sparkles className={`w-4 h-4 ${innerSparkle}`} />
                   </div>
                 </div>
                 <p className="text-sm text-muted-foreground">Generating your video...</p>
@@ -87,8 +99,8 @@ export function GenerateDialog() {
 
             {isSuccess && (
               <div className="flex flex-col items-center gap-3 py-6">
-                <CheckCircle2 className="w-10 h-10 text-emerald-400" />
-                <p className="text-sm text-emerald-400 font-medium">Generation started successfully!</p>
+                <CheckCircle2 className={`w-10 h-10 ${successIcon}`} />
+                <p className={`text-sm ${successText} font-medium`}>Generation started successfully!</p>
               </div>
             )}
           </div>
@@ -102,7 +114,7 @@ export function GenerateDialog() {
               </Button>
               <Button
                 onClick={handleGenerate}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
+                className={`${btnClass} gap-2`}
               >
                 <Sparkles className="w-4 h-4" />
                 Generate

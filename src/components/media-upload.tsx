@@ -5,6 +5,7 @@ import { Upload, Link, X, Image as ImageIcon, Film, Loader2 } from 'lucide-react
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useTheme } from '@/lib/theme-provider';
 import { toast } from 'sonner';
 
 interface MediaUploadProps {
@@ -19,6 +20,7 @@ interface MediaUploadProps {
 }
 
 export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: MediaUploadProps) {
+  const { theme } = useTheme();
   const [storageType, setStorageType] = useState<'local' | 'external'>('local');
   const [externalUrl, setExternalUrl] = useState('');
   const [isUploading, setIsUploading] = useState(false);
@@ -29,6 +31,15 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
   const acceptTypes = type === 'image' ? 'image/*' : 'video/*';
   const Icon = type === 'image' ? ImageIcon : Film;
   const typeName = type === 'image' ? 'Image' : 'Video';
+
+  const accentBorder = theme === 'dark' ? 'border-emerald-500/50' : 'border-blue-500/50';
+  const accentBg = theme === 'dark' ? 'bg-emerald-500/5' : 'bg-blue-500/5';
+  const hoverBorder = theme === 'dark' ? 'hover:border-emerald-500/30' : 'hover:border-blue-500/30';
+  const hoverBg = theme === 'dark' ? 'hover:bg-secondary/30' : 'hover:bg-secondary/30';
+  const loaderIcon = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
+  const btnClass = theme === 'dark'
+    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+    : 'bg-blue-600 hover:bg-blue-500 text-white';
 
   const handleFileUpload = useCallback(async (file: File) => {
     if (!promptId) {
@@ -160,8 +171,8 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
           onClick={() => fileInputRef.current?.click()}
           className={`border-2 border-dashed rounded-lg p-4 text-center cursor-pointer transition-all ${
             isDragOver
-              ? 'border-emerald-500/50 bg-emerald-500/5'
-              : 'border-border/50 hover:border-emerald-500/30 hover:bg-secondary/30'
+              ? `${accentBorder} ${accentBg}`
+              : `border-border/50 ${hoverBorder} ${hoverBg}`
           }`}
         >
           <input
@@ -173,7 +184,7 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
           />
           {isUploading ? (
             <div className="flex flex-col items-center gap-2 py-2">
-              <Loader2 className="w-5 h-5 text-emerald-400 animate-spin" />
+              <Loader2 className={`w-5 h-5 ${loaderIcon} animate-spin`} />
               <span className="text-xs text-muted-foreground">Uploading...</span>
             </div>
           ) : (
@@ -197,7 +208,7 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
             size="sm"
             onClick={handleExternalUrl}
             disabled={isUploading || !externalUrl.trim()}
-            className="h-8 bg-emerald-600 hover:bg-emerald-500 text-white shrink-0"
+            className={`h-8 ${btnClass} shrink-0`}
           >
             {isUploading ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Add'}
           </Button>

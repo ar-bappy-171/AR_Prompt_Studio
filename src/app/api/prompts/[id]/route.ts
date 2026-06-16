@@ -62,7 +62,7 @@ export async function PUT(
     }
 
     const body = await request.json();
-    const { title, promptText, negativePrompt, style, category, status, tags } = body;
+    const { title, promptText, negativePrompt, style, category, status, tags, serialNumber } = body;
 
     // If tags are provided, update them
     if (tags && Array.isArray(tags)) {
@@ -100,6 +100,7 @@ export async function PUT(
         ...(style !== undefined && { style }),
         ...(category !== undefined && { category }),
         ...(status !== undefined && { status }),
+        ...(serialNumber !== undefined && { serialNumber: Number(serialNumber) }),
       },
       include: {
         referenceImages: true,

@@ -1,6 +1,6 @@
 'use client';
 
-import { Camera, Film, Pencil, Play, Trash2, Image as ImageIcon, Video } from 'lucide-react';
+import { Camera, Film, Pencil, Play, Trash2, Image as ImageIcon, Video, Copy, Hash } from 'lucide-react';
 import {
   Sheet,
   SheetContent,
@@ -14,6 +14,7 @@ import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { StatusBadge } from '@/components/status-badge';
 import { usePromptStore } from '@/lib/store';
+import { useTheme } from '@/lib/theme-provider';
 import type { Prompt } from '@/lib/types';
 import { toast } from 'sonner';
 import {
@@ -28,6 +29,10 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 
+function formatSerialNumber(num: number): string {
+  return `#${String(num).padStart(3, '0')}`;
+}
+
 export function PromptDetail() {
   const {
     selectedPrompt,
@@ -39,8 +44,28 @@ export function PromptDetail() {
     deletePrompt,
     fetchPrompts,
   } = usePromptStore();
+  const { theme } = useTheme();
 
   if (!selectedPrompt) return null;
+
+  const accentBtnClass = theme === 'dark'
+    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+    : 'bg-blue-600 hover:bg-blue-500 text-white';
+
+  const tagClass = theme === 'dark'
+    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+    : 'bg-blue-500/10 text-blue-600 border-blue-500/20';
+
+  const iconAccentClass = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
+  const iconTealClass = theme === 'dark' ? 'text-teal-400' : 'text-blue-400';
+
+  const genBtnClass = theme === 'dark'
+    ? 'text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10'
+    : 'text-blue-500 hover:text-blue-400 hover:bg-blue-500/10';
+
+  const genBadgeCompleted = theme === 'dark'
+    ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+    : 'bg-blue-500/20 text-blue-600 border-blue-500/30';
 
   const handleEdit = () => {
     setDetailSheetOpen(false);
@@ -63,6 +88,15 @@ export function PromptDetail() {
     }
   };
 
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(selectedPrompt.promptText);
+      toast.success('Prompt copied to clipboard!');
+    } catch {
+      toast.error('Failed to copy prompt');
+    }
+  };
+
   return (
     <Sheet open={isDetailSheetOpen} onOpenChange={(open) => {
       setDetailSheetOpen(open);
@@ -73,6 +107,12 @@ export function PromptDetail() {
           <SheetHeader className="p-6 pb-4">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <Hash className={`w-4 h-4 ${iconAccentClass}`} />
+                  <span className={`text-sm font-bold ${theme === 'dark' ? 'text-emerald-400' : 'text-blue-600'}`}>
+                    {formatSerialNumber(selectedPrompt.serialNumber)}
+                  </span>
+                </div>
                 <SheetTitle className="text-lg leading-tight">{selectedPrompt.title}</SheetTitle>
                 <SheetDescription className="text-xs capitalize">
                   {selectedPrompt.category} · {selectedPrompt.style || 'No style'}
@@ -88,7 +128,7 @@ export function PromptDetail() {
               <Button
                 size="sm"
                 onClick={handleGenerate}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white gap-1.5 flex-1"
+                className={`${accentBtnClass} gap-1.5 flex-1`}
               >
                 <Play className="w-3.5 h-3.5" />
                 Generate Video
@@ -124,7 +164,18 @@ export function PromptDetail() {
 
             {/* Prompt Text */}
             <div className="space-y-2">
-              <h4 className="text-sm font-medium text-foreground">Prompt</h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-medium text-foreground">Prompt</h4>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleCopyPrompt}
+                  className="h-7 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <Copy className="w-3 h-3" />
+                  Copy
+                </Button>
+              </div>
               <div className="rounded-lg bg-secondary/30 p-3 text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">
                 {selectedPrompt.promptText}
               </div>
@@ -146,7 +197,7 @@ export function PromptDetail() {
                 <h4 className="text-sm font-medium text-foreground">Tags</h4>
                 <div className="flex flex-wrap gap-1.5">
                   {selectedPrompt.tags.map((tag) => (
-                    <Badge key={tag.id} variant="secondary" className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
+                    <Badge key={tag.id} variant="secondary" className={tagClass}>
                       {tag.name}
                     </Badge>
                   ))}
@@ -159,7 +210,7 @@ export function PromptDetail() {
             {/* Reference Images */}
             <div className="space-y-2">
               <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
-                <Camera className="w-4 h-4 text-emerald-400" />
+                <Camera className={`w-4 h-4 ${iconAccentClass}`} />
                 Reference Images
                 <span className="text-xs text-muted-foreground">({selectedPrompt.referenceImages?.length || 0})</span>
               </h4>
@@ -191,7 +242,7 @@ export function PromptDetail() {
             {/* Reference Videos */}
             <div className="space-y-2">
               <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
-                <Film className="w-4 h-4 text-teal-400" />
+                <Film className={`w-4 h-4 ${iconTealClass}`} />
                 Reference Videos
                 <span className="text-xs text-muted-foreground">({selectedPrompt.referenceVideos?.length || 0})</span>
               </h4>
@@ -224,7 +275,7 @@ export function PromptDetail() {
             {/* Generated Videos */}
             <div className="space-y-2">
               <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
-                <Play className="w-4 h-4 text-emerald-400" />
+                <Play className={`w-4 h-4 ${iconAccentClass}`} />
                 Generated Videos
                 <span className="text-xs text-muted-foreground">({selectedPrompt.generatedVideos?.length || 0})</span>
               </h4>
@@ -241,7 +292,7 @@ export function PromptDetail() {
                       <div className="p-2 flex items-center justify-between">
                         <p className="text-xs text-muted-foreground truncate">{gen.fileName}</p>
                         <Badge variant="outline" className={`text-[10px] ${
-                          gen.status === 'completed' ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' : 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30'
+                          gen.status === 'completed' ? genBadgeCompleted : 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30'
                         }`}>
                           {gen.status}
                         </Badge>
@@ -257,7 +308,7 @@ export function PromptDetail() {
                     size="sm"
                     variant="ghost"
                     onClick={handleGenerate}
-                    className="mt-2 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 text-xs h-7"
+                    className={`mt-2 ${genBtnClass} text-xs h-7`}
                   >
                     Generate one now
                   </Button>
@@ -268,6 +319,7 @@ export function PromptDetail() {
             {/* Metadata */}
             <Separator className="bg-border/50" />
             <div className="text-xs text-muted-foreground space-y-1">
+              <p>Serial: {formatSerialNumber(selectedPrompt.serialNumber)}</p>
               <p>Created: {new Date(selectedPrompt.createdAt).toLocaleDateString()}</p>
               <p>Updated: {new Date(selectedPrompt.updatedAt).toLocaleDateString()}</p>
             </div>
