@@ -1,0 +1,75 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Prompt {
+  id              String            @id @default(cuid())
+  title           String
+  promptText      String
+  negativePrompt  String            @default("")
+  style           String            @default("cinematic")
+  status          String            @default("draft") // draft, ready, generating, completed
+  category        String            @default("general")
+  referenceImages ReferenceImage[]
+  referenceVideos ReferenceVideo[]
+  generatedVideos GeneratedVideo[]
+  tags            PromptTag[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+}
+
+model ReferenceImage {
+  id          String   @id @default(cuid())
+  promptId    String
+  url         String
+  storageType String   @default("local") // local, external
+  fileName    String
+  fileSize    Int      @default(0)
+  width       Int      @default(0)
+  height      Int      @default(0)
+  prompt      Prompt   @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+}
+
+model ReferenceVideo {
+  id          String   @id @default(cuid())
+  promptId    String
+  url         String
+  storageType String   @default("local") // local, external
+  fileName    String
+  fileSize    Int      @default(0)
+  duration    Float    @default(0)
+  prompt      Prompt   @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+}
+
+model GeneratedVideo {
+  id          String   @id @default(cuid())
+  promptId    String
+  url         String
+  fileName    String
+  fileSize    Int      @default(0)
+  status      String   @default("pending") // pending, processing, completed, failed
+  prompt      Prompt   @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+}
+
+model Tag {
+  id      String      @id @default(cuid())
+  name    String      @unique
+  prompts PromptTag[]
+}
+
+model PromptTag {
+  promptId String
+  tagId    String
+  prompt   Prompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  tag      Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([promptId, tagId])
+}
