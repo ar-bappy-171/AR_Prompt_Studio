@@ -95,3 +95,50 @@ Stage Summary:
 - All endpoints tested via curl and verified working
 - Zero lint errors
 - The dev server was restarted (after schema/client regeneration) so the frontend can immediately consume the new endpoints
+
+---
+Task ID: 4-9
+Agent: Frontend Integrator (Phase 3 + Verification)
+Task: Restructure page.tsx (new top bar with category dropdown + sort icon + mobile bottom bar, remove sidebar), update prompt-dialog with dynamic categories/color-label/favorite, and perform Agent Browser self-verification
+
+Work Log:
+- Read all existing component files to understand the state: store.ts, types.ts, theme-provider.tsx, prompt-card.tsx, category-dropdown.tsx, sort-dropdown.tsx, video-player-modal.tsx, mobile-bottom-bar.tsx, prompt-detail.tsx, prompt-dialog.tsx, generate-dialog.tsx, status-badge.tsx, empty-state.tsx, search-bar.tsx, layout.tsx, globals.css
+- Confirmed previous agents (Task IDs 2 & 2-v3) had already built: backend APIs (categories CRUD, prompts with serialNumber/favorite/colorLabel, import-export v1.1, seed 1 demo prompt), store.ts with all actions, types.ts with Category/ColorLabel/PlayingVideo, theme-provider.tsx (dark/light), and all UI components (prompt-card with favorite/color/delete/play-modal/generate-icon, category-dropdown with create/delete tree, sort-dropdown with 7 options + favorites filter, video-player-modal, mobile-bottom-bar, prompt-detail with copy/serial/category)
+- The page.tsx was still using the OLD sidebar layout. Rewrote it completely:
+  - Desktop top bar: Logo + "AR Prompt Studio" | CategoryDropdown (center) | Search input + SortDropdown icon + Export + Import + Theme toggle + New Prompt (right)
+  - Mobile top bar: Logo + "AR Prompt Studio" | current category name + prompt count (center) | Search icon + Theme toggle (right). NO category tabs, NO import/export in mobile top bar (moved to bottom bar)
+  - Mobile expandable search row (toggled by search icon) containing search input + category dropdown + sort + export/import
+  - Added pb-20 md:pb-0 to main so content isn't hidden behind the mobile floating bottom bar
+  - Imported VideoPlayerModal and MobileBottomBar components
+  - Removed AppSidebar import and usage
+- Deleted unused src/components/app-sidebar.tsx
+- Updated prompt-dialog.tsx:
+  - Replaced hardcoded CATEGORIES with dynamic categories from usePromptStore
+  - Changed `category` (string) state to `categoryId` (string, 'none' default) state
+  - On save: resolves categoryId -> category name for backward-compat `category` field, sends both categoryId and category
+  - Added `isFavorite` state + Star toggle button (new Favorite/Color Label grid row)
+  - Added `colorLabel` state + color dot picker (None/Red/Green/Yellow/Blue/Purple) with ring selection indicator
+  - useEffect now hydrates isFavorite and colorLabel from editingPrompt
+  - Added `accentText` variable for theme-aware text color on favorite button
+- Ran `bun run lint` -> zero errors, zero warnings
+
+Agent Browser Self-Verification (desktop 1280x800 + mobile 375x812):
+- Desktop: Page renders "AR Prompt Studio" header with category dropdown ("📦 All Prompts 1"), search, sort icon ("Sort: Newest First"), export/import, theme toggle, New Prompt button. 1 demo prompt card "#001 Golden Hour Drone Sweep" with all hover actions (favorite, edit, generate-sparkles, delete, color-label, copy). NO console errors, NO page errors.
+- Category dropdown opens: shows All Prompts, Animation, Cinematic (1), Slow Motion (subcategory with ↳), General, Nature — each with a Delete button + "New Category" option at bottom. Verified categories CAN be created and deleted.
+- New Prompt dialog: Serial #, Title, Prompt Text, Negative Prompt, Style dropdown, Category dropdown (DYNAMIC — shows None/Animation/Cinematic/General/Nature/Slow Motion↳ from DB), Favorite toggle, Color Label picker (6 dots), Tags input, Reference Images/Videos upload (Local/URL tabs), Cancel/Create.
+- Created a test prompt "#002 Test Prompt 2" in Cinematic category -> appeared on grid with serial auto-incremented to #002 and 🎬 Cinematic shown. Count went to 2.
+- Theme toggle: clicked Sun icon, html class changed from "dark" to "light", body bg became white (lab 97.68), text dark. White-Blue theme confirmed.
+- Mobile (375x812): Top bar shows ONLY "AR Prompt Studio" + "All Prompts" + "2 prompts" + Search icon + Theme toggle. Floating bottom nav "Mobile actions" with 7 icons: New, Search, Sort, Starred(favorites), Export, Import, Theme. Search icon opens expandable row with search input + category dropdown + sort + export/import.
+- Delete prompt: clicked trash icon on card -> AlertDialog "Delete Prompt" with Cancel/Delete -> confirmed -> prompt removed, count back to 1.
+- Copy prompt: clicked copy icon -> toast "Prompt copied to clipboard!" appeared.
+- Prompt detail sheet: clicked card -> right-side Sheet opened with title, serial #001, favorite toggle, Generate (Sparkles) + Edit + More menu, prompt text + Copy, negative prompt, tags, reference/generated video sections, metadata (Serial/Created/Updated).
+- Sort dropdown: opens with 7 sort options (Newest, Oldest, Recently Updated, Title A→Z, Title Z→A, Serial Number, Most References) + "Favorites only" checkbox.
+- Dev log: zero errors/warnings during all interactions.
+- Final DB state: 1 prompt ("Golden Hour Drone Sweep" #001), 5 categories — matches the "only 1 demo prompt" requirement.
+
+Stage Summary:
+- src/app/page.tsx — fully rewritten with new layout (top bar + category dropdown + sort icon + mobile bottom bar, no sidebar)
+- src/components/prompt-dialog.tsx — dynamic categories + color label picker + favorite toggle
+- src/components/app-sidebar.tsx — DELETED (no longer needed)
+- All 7 v2 features + 7 change-requests + 2 v3 features (Favorites, Color Labels) implemented and browser-verified
+- Lint: zero errors. Dev server: running clean on port 3000. Agent Browser: all core interactions verified on desktop and mobile.

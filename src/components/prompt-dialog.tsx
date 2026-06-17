@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Loader2, Hash } from 'lucide-react';
+import { Loader2, Hash, Star } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -25,7 +25,7 @@ import {
 import { MediaUpload } from '@/components/media-upload';
 import { usePromptStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme-provider';
-import type { Prompt, CreatePromptData } from '@/lib/types';
+import type { Prompt, CreatePromptData, ColorLabel } from '@/lib/types';
 import { toast } from 'sonner';
 
 const STYLES = [
@@ -37,12 +37,13 @@ const STYLES = [
   { value: '3d-render', label: '3D Render' },
 ];
 
-const CATEGORIES = [
-  { value: 'general', label: 'General' },
-  { value: 'cinematic', label: 'Cinematic' },
-  { value: 'animation', label: 'Animation' },
-  { value: 'abstract', label: 'Abstract' },
-  { value: 'nature', label: 'Nature' },
+const COLOR_OPTIONS: { value: ColorLabel; label: string; dot: string }[] = [
+  { value: 'none', label: 'None', dot: 'bg-muted-foreground/40' },
+  { value: 'red', label: 'Red', dot: 'bg-red-500' },
+  { value: 'green', label: 'Green', dot: 'bg-green-500' },
+  { value: 'yellow', label: 'Yellow', dot: 'bg-yellow-500' },
+  { value: 'blue', label: 'Blue', dot: 'bg-blue-500' },
+  { value: 'purple', label: 'Purple', dot: 'bg-purple-500' },
 ];
 
 export function PromptDialog() {
@@ -55,6 +56,7 @@ export function PromptDialog() {
     updatePrompt,
     deleteReferenceImage,
     deleteReferenceVideo,
+    categories,
   } = usePromptStore();
   const { theme } = useTheme();
 
@@ -62,8 +64,10 @@ export function PromptDialog() {
   const [promptText, setPromptText] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [style, setStyle] = useState('');
-  const [category, setCategory] = useState('general');
+  const [categoryId, setCategoryId] = useState<string>('none');
   const [serialNumber, setSerialNumber] = useState('');
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [colorLabel, setColorLabel] = useState<ColorLabel>('none');
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -84,14 +88,18 @@ export function PromptDialog() {
 
   const tagXClass = theme === 'dark' ? 'text-emerald-400/60' : 'text-blue-600/60';
 
+  const accentText = theme === 'dark' ? 'text-emerald-400' : 'text-blue-600';
+
   useEffect(() => {
     if (editingPrompt) {
       setTitle(editingPrompt.title);
       setPromptText(editingPrompt.promptText);
       setNegativePrompt(editingPrompt.negativePrompt || '');
       setStyle(editingPrompt.style || '');
-      setCategory(editingPrompt.category || 'general');
+      setCategoryId(editingPrompt.categoryId || 'none');
       setSerialNumber(editingPrompt.serialNumber ? String(editingPrompt.serialNumber) : '');
+      setIsFavorite(editingPrompt.isFavorite || false);
+      setColorLabel(editingPrompt.colorLabel || 'none');
       setTags(editingPrompt.tags?.map((t) => t.name) || []);
     } else {
       resetForm();
@@ -103,8 +111,10 @@ export function PromptDialog() {
     setPromptText('');
     setNegativePrompt('');
     setStyle('');
-    setCategory('general');
+    setCategoryId('none');
     setSerialNumber('');
+    setIsFavorite(false);
+    setColorLabel('none');
     setTags([]);
     setTagInput('');
   };
@@ -139,13 +149,20 @@ export function PromptDialog() {
 
     setIsSaving(true);
     try {
+      const resolvedCategoryId = categoryId === 'none' ? null : categoryId;
+      const resolvedCategoryName = resolvedCategoryId
+        ? categories.find((c) => c.id === resolvedCategoryId)?.name
+        : undefined;
       const data: CreatePromptData = {
         title: title.trim(),
         promptText: promptText.trim(),
         negativePrompt: negativePrompt.trim() || undefined,
         style: style || undefined,
-        category: category || undefined,
+        category: resolvedCategoryName,
+        categoryId: resolvedCategoryId,
         serialNumber: serialNumber ? parseInt(serialNumber, 10) || undefined : undefined,
+        isFavorite,
+        colorLabel,
         tags: tags.length > 0 ? tags : undefined,
       };
 
@@ -267,16 +284,52 @@ export function PromptDialog() {
             </div>
             <div className="space-y-1.5">
               <Label>Category</Label>
-              <Select value={category} onValueChange={setCategory}>
+              <Select value={categoryId} onValueChange={setCategoryId}>
                 <SelectTrigger className="w-full bg-secondary/50 border-border/50">
                   <SelectValue placeholder="Select category" />
                 </SelectTrigger>
                 <SelectContent>
-                  {CATEGORIES.map((c) => (
-                    <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                  <SelectItem value="none">None</SelectItem>
+                  {categories.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.icon} {c.name}{c.parentId ? ` ↳` : ''}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          </div>
+
+          {/* Favorite + Color Label */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Favorite</Label>
+              <button
+                type="button"
+                onClick={() => setIsFavorite((v) => !v)}
+                className={`flex items-center gap-2 h-9 px-3 rounded-md border border-border/50 bg-secondary/50 text-sm transition-colors w-full ${
+                  isFavorite ? accentText : 'text-muted-foreground'
+                }`}
+              >
+                <Star className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
+                {isFavorite ? 'Marked as favorite' : 'Not favorite'}
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Color Label</Label>
+              <div className="flex items-center gap-1.5 h-9 px-2 rounded-md border border-border/50 bg-secondary/50">
+                {COLOR_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setColorLabel(opt.value)}
+                    title={opt.label}
+                    className={`w-5 h-5 rounded-full ${opt.dot} transition-transform ${
+                      colorLabel === opt.value ? 'ring-2 ring-offset-1 ring-offset-card scale-110 ' + (theme === 'dark' ? 'ring-emerald-400' : 'ring-blue-500') : 'hover:scale-110'
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
           </div>
 
