@@ -23,7 +23,6 @@ import { toast } from 'sonner';
 export default function Home() {
   const {
     prompts,
-    categories,
     searchQuery,
     categoryFilter,
     isLoading,
@@ -131,18 +130,7 @@ export default function Home() {
     theme === 'dark'
       ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
       : 'bg-blue-600 hover:bg-blue-500 text-white';
-  const footerAccent = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
   const accentText = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
-
-  // Current category display name + count (for mobile top bar)
-  const currentCategory =
-    categoryFilter === 'all'
-      ? null
-      : categories.find((c) => c.id === categoryFilter);
-  const currentCategoryName = currentCategory
-    ? `${currentCategory.icon} ${currentCategory.name}`
-    : 'All Prompts';
-  const currentCount = filteredPrompts.length;
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -168,14 +156,9 @@ export default function Home() {
             <CategoryDropdown />
           </div>
 
-          {/* Mobile: current category name + count (replaces center content) */}
-          <div className="flex md:hidden flex-1 flex-col items-center justify-center min-w-0 px-2">
-            <span className="text-sm font-semibold text-foreground truncate max-w-full">
-              {currentCategoryName}
-            </span>
-            <span className={`text-[11px] ${accentText} font-medium`}>
-              {currentCount} {currentCount === 1 ? 'prompt' : 'prompts'}
-            </span>
+          {/* Mobile: tappable category dropdown (compact trigger) */}
+          <div className="flex md:hidden flex-1 items-center justify-center min-w-0 px-2">
+            <CategoryDropdown variant="compact" />
           </div>
 
           {/* Right: Actions (desktop) */}
@@ -284,12 +267,11 @@ export default function Home() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="h-9 bg-secondary/50 border-border/50"
                 />
-                {/* Mobile category dropdown + sort inline */}
+                {/* Mobile sort + export/import inline (category is now in header) */}
                 <div className="flex items-center gap-2 mt-2">
-                  <div className="flex-1">
-                    <CategoryDropdown />
+                  <div className="flex-1 flex items-center justify-center">
+                    <SortDropdown />
                   </div>
-                  <SortDropdown />
                   <Button
                     variant="ghost"
                     size="icon"
@@ -364,7 +346,7 @@ export default function Home() {
         <footer className="border-t border-border/50 bg-background/80 backdrop-blur-xl">
           <div className="px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-center">
             <p className="text-xs text-muted-foreground">
-              Built with <span className={`${footerAccent} font-medium`}>Z.ai</span> · AR Prompt Studio
+              AR Prompt Studio
             </p>
           </div>
         </footer>

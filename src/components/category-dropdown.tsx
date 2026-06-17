@@ -45,7 +45,15 @@ import { toast } from 'sonner';
 
 const EMOJI_CHOICES = ['📂', '🎬', '✨', '🎨', '🌿', '📝', '🐌', '🚀', '🔥', '💧', '🌟', '🎭', '🎪', '🎯', '💎', '🌙'];
 
-export function CategoryDropdown() {
+interface CategoryDropdownProps {
+  /**
+   * 'default'  -> full trigger with Layers icon + count badge (used on desktop header & inline panels)
+   * 'compact'  -> minimal trigger showing only icon + name + count + chevron (used in mobile header)
+   */
+  variant?: 'default' | 'compact';
+}
+
+export function CategoryDropdown({ variant = 'default' }: CategoryDropdownProps) {
   const {
     categories,
     categoryFilter,
@@ -187,20 +195,43 @@ export function CategoryDropdown() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            className="h-9 px-3 gap-2 text-sm font-medium hover:bg-secondary/80"
-          >
-            <Layers className={`w-4 h-4 ${accentText}`} />
-            <span className="hidden sm:inline">{currentIcon}</span>
-            <span className="max-w-[120px] truncate">{currentLabel}</span>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${accentBg} ${accentText} font-semibold`}>
-              {categoryFilter === 'all' ? totalCount : countPromptsForCategory(categoryFilter)}
-            </span>
-            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-          </Button>
+          {variant === 'compact' ? (
+            <button
+              type="button"
+              className="flex flex-col items-center justify-center gap-0.5 max-w-full px-2 h-9 rounded-md hover:bg-secondary/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              aria-label={`Change category. Current: ${currentLabel}`}
+            >
+              <span className="flex items-center gap-1 min-w-0 max-w-full">
+                <span className="text-sm leading-none">{currentIcon}</span>
+                <span className={`text-sm font-semibold truncate max-w-[120px] ${accentText}`}>
+                  {currentLabel}
+                </span>
+                <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
+              </span>
+              <span className="text-[11px] text-muted-foreground leading-none">
+                {categoryFilter === 'all' ? totalCount : countPromptsForCategory(categoryFilter)}{' '}
+                {categoryFilter === 'all' ? 'total' : 'prompts'}
+              </span>
+            </button>
+          ) : (
+            <Button
+              variant="ghost"
+              className="h-9 px-3 gap-2 text-sm font-medium hover:bg-secondary/80"
+            >
+              <Layers className={`w-4 h-4 ${accentText}`} />
+              <span className="hidden sm:inline">{currentIcon}</span>
+              <span className="max-w-[120px] truncate">{currentLabel}</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${accentBg} ${accentText} font-semibold`}>
+                {categoryFilter === 'all' ? totalCount : countPromptsForCategory(categoryFilter)}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+            </Button>
+          )}
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64 max-h-[400px] overflow-y-auto bg-card border-border/50">
+        <DropdownMenuContent
+          align={variant === 'compact' ? 'center' : 'start'}
+          className="w-64 max-h-[400px] overflow-y-auto bg-card border-border/50"
+        >
           <DropdownMenuLabel className="text-xs text-muted-foreground">Categories</DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem
