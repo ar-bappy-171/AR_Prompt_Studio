@@ -13,6 +13,7 @@ import {
   Star,
   Sparkles,
   MoreHorizontal,
+  Youtube,
 } from 'lucide-react';
 import {
   Sheet,
@@ -47,7 +48,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { usePromptStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme-provider';
-import type { Prompt, ColorLabel } from '@/lib/types';
+import type { Prompt, ColorLabel, VideoPlatform } from '@/lib/types';
+import { resolveVideoThumbnail } from '@/lib/video-platform';
 import { toast } from 'sonner';
 
 function formatSerialNumber(num: number): string {
@@ -136,8 +138,13 @@ export function PromptDetail() {
     }
   };
 
-  const handlePlayVideo = (url: string, fileName: string, kind: 'reference' | 'generated') => {
-    setPlayingVideo({ url, fileName, kind });
+  const handlePlayVideo = (
+    url: string,
+    fileName: string,
+    kind: 'reference' | 'generated',
+    platform: VideoPlatform = 'direct'
+  ) => {
+    setPlayingVideo({ url, fileName, kind, platform });
   };
 
   return (
@@ -332,32 +339,56 @@ export function PromptDetail() {
               </h4>
               {selectedPrompt.referenceVideos && selectedPrompt.referenceVideos.length > 0 ? (
                 <div className="space-y-2">
-                  {selectedPrompt.referenceVideos.map((vid) => (
-                    <button
-                      key={vid.id}
-                      onClick={() => handlePlayVideo(vid.url, vid.fileName, 'reference')}
-                      className="w-full rounded-lg overflow-hidden border border-border/50 bg-secondary/20 hover:border-border transition-colors text-left group/vid"
-                    >
-                      <div className="relative aspect-video bg-black/50">
-                        <video
-                          src={vid.url}
-                          className="w-full h-full object-cover"
-                          preload="metadata"
-                          muted
-                        />
-                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/vid:opacity-100 transition-opacity">
-                          <div className={`w-10 h-10 rounded-full ${theme === 'dark' ? 'bg-emerald-500/90' : 'bg-blue-500/90'} flex items-center justify-center`}>
-                            <Play className="w-4 h-4 text-white fill-white" />
+                  {selectedPrompt.referenceVideos.map((vid) => {
+                    const vidPlatform = (vid.platform as VideoPlatform) || 'direct';
+                    const thumb = resolveVideoThumbnail(vid.url, vidPlatform);
+                    const PlatformIcon = vidPlatform === 'youtube' ? Youtube : vidPlatform === 'vimeo' ? Video : Film;
+                    return (
+                      <button
+                        key={vid.id}
+                        onClick={() => handlePlayVideo(vid.url, vid.fileName, 'reference', vidPlatform)}
+                        className="w-full rounded-lg overflow-hidden border border-border/50 bg-secondary/20 hover:border-border transition-colors text-left group/vid"
+                      >
+                        <div className="relative aspect-video bg-black/50">
+                          {vidPlatform === 'direct' ? (
+                            <video
+                              src={vid.url}
+                              className="w-full h-full object-cover"
+                              preload="metadata"
+                              muted
+                            />
+                          ) : thumb ? (
+                            <img
+                              src={thumb}
+                              alt={vid.fileName}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className={`w-full h-full flex items-center justify-center bg-gradient-to-br ${theme === 'dark' ? 'from-emerald-500/20 to-teal-500/20' : 'from-blue-500/20 to-blue-400/20'}`}>
+                              <PlatformIcon className={`w-8 h-8 ${accentText}`} />
+                            </div>
+                          )}
+                          <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/vid:opacity-100 transition-opacity">
+                            <div className={`w-10 h-10 rounded-full ${theme === 'dark' ? 'bg-emerald-500/90' : 'bg-blue-500/90'} flex items-center justify-center`}>
+                              <Play className="w-4 h-4 text-white fill-white" />
+                            </div>
                           </div>
+                          {/* Platform badge */}
+                          {vidPlatform !== 'direct' && (
+                            <span className="absolute top-1.5 left-1.5 flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-black/60 text-white backdrop-blur-sm">
+                              <PlatformIcon className="w-2.5 h-2.5" />
+                              {vidPlatform === 'youtube' ? 'YouTube' : 'Vimeo'}
+                            </span>
+                          )}
                         </div>
-                      </div>
-                      <div className="p-1.5 flex items-center gap-1.5">
-                        <Film className="w-3 h-3 text-muted-foreground" />
-                        <p className="text-[10px] text-muted-foreground truncate flex-1">{vid.fileName}</p>
-                        <span className="text-[10px] text-muted-foreground">Click to play</span>
-                      </div>
-                    </button>
-                  ))}
+                        <div className="p-1.5 flex items-center gap-1.5">
+                          <PlatformIcon className="w-3 h-3 text-muted-foreground shrink-0" />
+                          <p className="text-[10px] text-muted-foreground truncate flex-1">{vid.fileName}</p>
+                          <span className="text-[10px] text-muted-foreground">Click to play</span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center py-6 rounded-lg border border-dashed border-border/50 bg-secondary/20">

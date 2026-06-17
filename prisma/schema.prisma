@@ -57,6 +57,7 @@ model ReferenceVideo {
   promptId    String
   url         String
   storageType String   @default("local") // local, external
+  platform    String   @default("direct") // direct (mp4/webm file), youtube, vimeo
   fileName    String
   fileSize    Int      @default(0)
   duration    Float    @default(0)

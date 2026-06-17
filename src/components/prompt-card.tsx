@@ -103,9 +103,14 @@ export function PromptCard({ prompt, onEdit, onSelect, onGenerate }: PromptCardP
     const refVid = prompt.referenceVideos?.[0];
     const genVid = prompt.generatedVideos?.[0];
     if (refVid) {
-      setPlayingVideo({ url: refVid.url, fileName: refVid.fileName, kind: 'reference' });
+      setPlayingVideo({
+        url: refVid.url,
+        fileName: refVid.fileName,
+        kind: 'reference',
+        platform: (refVid.platform as 'direct' | 'youtube' | 'vimeo') || 'direct',
+      });
     } else if (genVid) {
-      setPlayingVideo({ url: genVid.url, fileName: genVid.fileName, kind: 'generated' });
+      setPlayingVideo({ url: genVid.url, fileName: genVid.fileName, kind: 'generated', platform: 'direct' });
     } else {
       toast.error('No video available to play');
     }

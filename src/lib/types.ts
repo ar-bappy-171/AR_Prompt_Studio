@@ -14,10 +14,13 @@ export interface ReferenceVideo {
   promptId: string;
   url: string;
   storageType: string;
+  platform: VideoPlatform;
   fileName: string;
   fileSize: number;
   duration: number;
 }
+
+export type VideoPlatform = 'direct' | 'youtube' | 'vimeo';
 
 export interface GeneratedVideo {
   id: string;
@@ -100,4 +103,5 @@ export interface PlayingVideo {
   url: string;
   fileName: string;
   kind: 'reference' | 'generated';
+  platform?: VideoPlatform;
 }

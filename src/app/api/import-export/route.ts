@@ -62,6 +62,7 @@ export async function GET() {
       referenceVideos: prompt.referenceVideos.map((vid) => ({
         url: vid.url,
         storageType: vid.storageType,
+        platform: vid.platform,
         fileName: vid.fileName,
         fileSize: vid.fileSize,
         duration: vid.duration,
@@ -77,7 +78,7 @@ export async function GET() {
     }));
 
     const exportData = {
-      version: '1.1',
+      version: '1.2',
       exportedAt: new Date().toISOString(),
       categories: exportedCategories,
       prompts: exportedPrompts,
@@ -294,6 +295,7 @@ export async function POST(request: Request) {
               promptId: prompt.id,
               url: vid.url || '',
               storageType: vid.storageType || 'external',
+              platform: typeof vid.platform === 'string' ? vid.platform : 'direct',
               fileName: vid.fileName || 'unknown',
               fileSize: vid.fileSize || 0,
               duration: vid.duration || 0,

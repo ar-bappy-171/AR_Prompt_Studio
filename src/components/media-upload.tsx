@@ -1,10 +1,17 @@
 'use client';
 
 import { useState, useRef, useCallback } from 'react';
-import { Upload, Link, X, Image as ImageIcon, Film, Loader2 } from 'lucide-react';
+import { Upload, Link, X, Image as ImageIcon, Film, Loader2, Youtube, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useTheme } from '@/lib/theme-provider';
 import { toast } from 'sonner';
 
@@ -15,14 +22,25 @@ interface MediaUploadProps {
     id: string;
     url: string;
     fileName: string;
+    platform?: string;
   }>;
   onDelete?: (fileId: string) => void;
 }
+
+type VideoPlatformChoice = 'auto' | 'youtube' | 'vimeo' | 'direct';
+
+const PLATFORM_LABEL: Record<VideoPlatformChoice, string> = {
+  auto: 'Auto-detect',
+  youtube: 'YouTube',
+  vimeo: 'Vimeo',
+  direct: 'Direct File (.mp4)',
+};
 
 export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: MediaUploadProps) {
   const { theme } = useTheme();
   const [storageType, setStorageType] = useState<'local' | 'external'>('local');
   const [externalUrl, setExternalUrl] = useState('');
+  const [platform, setPlatform] = useState<VideoPlatformChoice>('auto');
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -31,6 +49,7 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
   const acceptTypes = type === 'image' ? 'image/*' : 'video/*';
   const Icon = type === 'image' ? ImageIcon : Film;
   const typeName = type === 'image' ? 'Image' : 'Video';
+  const isVideo = type === 'video';
 
   const accentBorder = theme === 'dark' ? 'border-emerald-500/50' : 'border-blue-500/50';
   const accentBg = theme === 'dark' ? 'bg-emerald-500/5' : 'bg-blue-500/5';
@@ -59,11 +78,14 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
         body: formData,
       });
 
-      if (!res.ok) throw new Error(`Failed to upload ${typeName.toLowerCase()}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Failed to upload ${typeName.toLowerCase()}`);
+      }
 
       toast.success(`${typeName} uploaded successfully`);
-    } catch {
-      toast.error(`Failed to upload ${typeName.toLowerCase()}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to upload ${typeName.toLowerCase()}`);
     } finally {
       setIsUploading(false);
     }
@@ -85,22 +107,28 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
       formData.append('promptId', promptId);
       formData.append('storageType', 'external');
       formData.append('externalUrl', externalUrl.trim());
+      if (isVideo) {
+        formData.append('platform', platform);
+      }
 
       const res = await fetch(uploadEndpoint, {
         method: 'POST',
         body: formData,
       });
 
-      if (!res.ok) throw new Error(`Failed to add ${typeName.toLowerCase()}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Failed to add ${typeName.toLowerCase()}`);
+      }
 
       toast.success(`${typeName} added successfully`);
       setExternalUrl('');
-    } catch {
-      toast.error(`Failed to add ${typeName.toLowerCase()}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to add ${typeName.toLowerCase()}`);
     } finally {
       setIsUploading(false);
     }
-  }, [promptId, externalUrl, uploadEndpoint, typeName]);
+  }, [promptId, externalUrl, uploadEndpoint, typeName, isVideo, platform]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -114,6 +142,33 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
     if (file) handleFileUpload(file);
     e.target.value = '';
   }, [handleFileUpload]);
+
+  // Render a platform badge for existing video files
+  const renderPlatformBadge = (p?: string) => {
+    if (!isVideo || !p) return null;
+    if (p === 'youtube') {
+      return (
+        <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-red-500/15 text-red-500 border border-red-500/30 shrink-0">
+          <Youtube className="w-2.5 h-2.5" />
+          YouTube
+        </span>
+      );
+    }
+    if (p === 'vimeo') {
+      return (
+        <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-500 border border-cyan-500/30 shrink-0">
+          <Video className="w-2.5 h-2.5" />
+          Vimeo
+        </span>
+      );
+    }
+    return (
+      <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border/50 shrink-0">
+        <Film className="w-2.5 h-2.5" />
+        File
+      </span>
+    );
+  };
 
   return (
     <div className="space-y-3">
@@ -133,7 +188,8 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
               ) : (
                 <div className="flex items-center gap-2 p-2">
                   <Film className="w-4 h-4 text-muted-foreground shrink-0" />
-                  <span className="text-xs text-foreground truncate">{file.fileName}</span>
+                  <span className="text-xs text-foreground truncate flex-1">{file.fileName}</span>
+                  {renderPlatformBadge(file.platform)}
                 </div>
               )}
               {onDelete && (
@@ -197,21 +253,73 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
           )}
         </div>
       ) : (
-        <div className="flex gap-2">
-          <Input
-            placeholder={`Enter ${typeName.toLowerCase()} URL...`}
-            value={externalUrl}
-            onChange={(e) => setExternalUrl(e.target.value)}
-            className="h-8 text-xs bg-secondary/50 border-border/50"
-          />
-          <Button
-            size="sm"
-            onClick={handleExternalUrl}
-            disabled={isUploading || !externalUrl.trim()}
-            className={`h-8 ${btnClass} shrink-0`}
-          >
-            {isUploading ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Add'}
-          </Button>
+        <div className="space-y-2">
+          {/* Platform selector (videos only) */}
+          {isVideo && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground shrink-0 w-16">Platform</span>
+              <Select value={platform} onValueChange={(v) => setPlatform(v as VideoPlatformChoice)}>
+                <SelectTrigger className="h-8 text-xs flex-1 bg-secondary/50 border-border/50">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">{PLATFORM_LABEL.auto}</SelectItem>
+                  <SelectItem value="youtube">
+                    <span className="flex items-center gap-2">
+                      <Youtube className="w-3.5 h-3.5 text-red-500" />
+                      {PLATFORM_LABEL.youtube}
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="vimeo">
+                    <span className="flex items-center gap-2">
+                      <Video className="w-3.5 h-3.5 text-cyan-500" />
+                      {PLATFORM_LABEL.vimeo}
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="direct">
+                    <span className="flex items-center gap-2">
+                      <Film className="w-3.5 h-3.5 text-muted-foreground" />
+                      {PLATFORM_LABEL.direct}
+                    </span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <Input
+              placeholder={
+                isVideo && platform === 'youtube'
+                  ? 'Paste YouTube link (watch, youtu.be, shorts, embed)...'
+                  : isVideo && platform === 'vimeo'
+                  ? 'Paste Vimeo link (vimeo.com/123)...'
+                  : isVideo && platform === 'direct'
+                  ? 'Paste direct .mp4 / .webm URL...'
+                  : `Enter ${typeName.toLowerCase()} URL...`
+              }
+              value={externalUrl}
+              onChange={(e) => setExternalUrl(e.target.value)}
+              className="h-8 text-xs bg-secondary/50 border-border/50"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleExternalUrl();
+              }}
+            />
+            <Button
+              size="sm"
+              onClick={handleExternalUrl}
+              disabled={isUploading || !externalUrl.trim()}
+              className={`h-8 ${btnClass} shrink-0`}
+            >
+              {isUploading ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Add'}
+            </Button>
+          </div>
+
+          {isVideo && platform === 'auto' && (
+            <p className="text-[10px] text-muted-foreground/70 px-1">
+              Auto-detect picks YouTube, Vimeo, or direct file based on the URL.
+            </p>
+          )}
         </div>
       )}
     </div>

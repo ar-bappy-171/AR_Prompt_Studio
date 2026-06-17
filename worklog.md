@@ -142,3 +142,82 @@ Stage Summary:
 - src/components/app-sidebar.tsx — DELETED (no longer needed)
 - All 7 v2 features + 7 change-requests + 2 v3 features (Favorites, Color Labels) implemented and browser-verified
 - Lint: zero errors. Dev server: running clean on port 3000. Agent Browser: all core interactions verified on desktop and mobile.
+
+---
+Task ID: 10
+Agent: Full-Stack Developer (Option C: Platform Support)
+Task: Add full platform support for reference videos — YouTube, Vimeo, Direct File, and Local upload with a platform dropdown
+
+Work Log:
+- Read existing media-upload.tsx, files API, reference-videos delete API, prisma schema, types.ts, import-export route, prompt-detail.tsx, prompt-card.tsx, video-player-modal.tsx to understand current state
+- Found that /api/upload/image and /api/upload/video routes were MISSING (returned 404) — the media-upload component called them but they didn't exist
+- Updated prisma/schema.prisma: added `platform String @default("direct")` field to ReferenceVideo model (values: direct, youtube, vimeo)
+- Ran `bun run db:push` — schema synced successfully
+- Ran `bun run db:generate` — Prisma client regenerated with platform field
+- Updated src/lib/types.ts:
+  - Added `platform: VideoPlatform` to ReferenceVideo interface
+  - Added `platform?: VideoPlatform` to PlayingVideo interface
+  - Added `VideoPlatform = 'direct' | 'youtube' | 'vimeo'` type
+- Created src/app/api/upload/image/route.ts: POST handler for local file upload (saves to /storage/images with UUID filename) or external URL storage. Validates promptId, image type (jpeg/png/gif/webp/svg/bmp), prompt existence.
+- Created src/app/api/upload/video/route.ts: POST handler with platform detection:
+  - extractYouTubeId() — handles youtube.com/watch?v=, youtu.be/, /embed/, /shorts/, /v/ formats
+  - extractVimeoId() — handles vimeo.com/{id}, vimeo.com/video/{id}, player.vimeo.com/video/{id}
+  - detectPlatform() — auto-detects from URL
+  - Supports explicit platform choice (auto/youtube/vimeo/direct) via form data
+  - For YouTube: stores canonical URL https://www.youtube.com/watch?v={id}, fileName "YouTube · {id}"
+  - For Vimeo: stores https://vimeo.com/{id}, fileName "Vimeo · {id}"
+  - For Direct: stores raw URL, fileName from URL path
+  - Local upload: saves to /storage/videos with UUID filename, platform='direct'
+  - Validates video type (mp4/webm/mov/ogg/mkv)
+- Created src/lib/video-platform.ts: shared helpers
+  - extractYouTubeId, extractVimeoId
+  - youtubeEmbedUrl (with autoplay, rel=0, modestbranding)
+  - vimeoEmbedUrl (with autoplay)
+  - youtubeThumbnail (hqdefault.jpg from img.youtube.com)
+  - resolveVideoThumbnail, resolveEmbedUrl
+- Updated src/app/api/import-export/route.ts:
+  - Bumped version to 1.2
+  - Export now includes `platform` field for each reference video
+  - Import now reads `platform` field (defaults to 'direct' for v1.0/1.1 imports)
+- Rewrote src/components/media-upload.tsx:
+  - Added Platform dropdown (Select) for video URL uploads with 4 options: Auto-detect, YouTube, Vimeo, Direct File (.mp4)
+  - Dynamic placeholder based on selected platform (e.g., "Paste YouTube link..." for youtube)
+  - Helper text for auto-detect mode
+  - Platform badge on existing video files (red YouTube badge, cyan Vimeo badge, gray File badge)
+  - Sends `platform` form field to upload endpoint
+  - Better error handling (shows server error message in toast)
+- Rewrote src/components/video-player-modal.tsx:
+  - If platform is youtube or vimeo → renders <iframe> embed (16:9 aspect ratio) with allowFullScreen, autoplay
+  - If platform is direct → renders native <video> with controls + autoplay
+  - Header shows platform badge ("Reference · youtube" etc.)
+  - Platform icon (Youtube/Video/Film) in header
+- Updated src/components/prompt-card.tsx handlePlay: passes platform field to setPlayingVideo
+- Updated src/components/prompt-detail.tsx:
+  - handlePlayVideo now accepts platform parameter
+  - Reference video list renders platform-aware thumbnails:
+    - Direct: <video> element preview
+    - YouTube: <img> with hqdefault thumbnail from img.youtube.com
+    - Vimeo: gradient placeholder with Vimeo icon (Vimeo thumbs need API call)
+  - Platform badge overlay on each video card (top-left)
+  - Platform icon in footer row
+  - Passes platform to handlePlayVideo
+- Restarted dev server (had to regenerate Prisma client + clear stale globalThis.prisma cache)
+
+Verification (curl + Agent Browser):
+- POST /api/upload/video with YouTube URL (auto-detect) → platform: youtube, fileName: "YouTube · dQw4w9WgXcQ" ✓
+- POST /api/upload/video with Vimeo URL (auto-detect) → platform: vimeo, fileName: "Vimeo · 76979871" ✓
+- POST /api/upload/video with direct .mp4 URL (auto-detect) → platform: direct, fileName: "clip.mp4" ✓
+- POST /api/upload/image and /api/upload/video no-longer return 404 ✓
+- Agent Browser: page renders, opened prompt detail → "Reference Videos (3)" showing YouTube/Vimeo/direct entries with platform badges ✓
+- Clicked YouTube video → modal opened with iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1" ✓
+- Modal header: "YouTube · dQw4w9WgXcQ" + "Reference · Youtube" badge ✓
+- New Prompt dialog → video URL upload → Platform dropdown shows: Auto-detect, YouTube, Vimeo, Direct File (.mp4) ✓
+- Cleaned up test reference videos via DELETE API
+- `bun run lint` → zero errors
+
+Stage Summary:
+- New files: src/app/api/upload/image/route.ts, src/app/api/upload/video/route.ts, src/lib/video-platform.ts
+- Modified: prisma/schema.prisma (platform field), src/lib/types.ts (VideoPlatform type), src/app/api/import-export/route.ts (v1.2 with platform), src/components/media-upload.tsx (Platform dropdown + badges), src/components/video-player-modal.tsx (iframe embed), src/components/prompt-card.tsx (pass platform), src/components/prompt-detail.tsx (platform-aware thumbnails + badges)
+- Users can now add reference videos from: YouTube (any link format), Vimeo (any link format), Direct file URLs (.mp4/.webm), or Local upload — with auto-detection or explicit platform choice
+- YouTube/Vimeo play in an embedded iframe player; direct/local files play in native HTML5 video player
+- Lint: zero errors. Dev server: running on port 3000.
