@@ -1,22 +1,44 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
-// GET /api/import-export — Export all data as JSON
+// GET /api/import-export — Export all data as JSON (v1.1)
+// Includes categories array + per-prompt isFavorite/colorLabel/categoryName
 export async function GET() {
   try {
-    const prompts = await db.prompt.findMany({
-      orderBy: { serialNumber: 'asc' },
-      include: {
-        referenceImages: true,
-        referenceVideos: true,
-        generatedVideos: true,
-        tags: {
-          include: {
-            tag: true,
+    const [categories, prompts] = await Promise.all([
+      db.category.findMany({
+        orderBy: { name: 'asc' },
+        include: {
+          parent: { select: { name: true } },
+        },
+      }),
+      db.prompt.findMany({
+        orderBy: { serialNumber: 'asc' },
+        include: {
+          referenceImages: true,
+          referenceVideos: true,
+          generatedVideos: true,
+          categoryRef: { select: { id: true, name: true } },
+          tags: {
+            include: {
+              tag: true,
+            },
           },
         },
-      },
-    });
+      }),
+    ]);
+
+    // Build id -> name map for categories (so prompts can reference parentName)
+    const categoryIdToName = new Map<string, string>();
+    for (const c of categories) {
+      categoryIdToName.set(c.id, c.name);
+    }
+
+    const exportedCategories = categories.map((c) => ({
+      name: c.name,
+      icon: c.icon,
+      parentName: c.parent?.name ?? null,
+    }));
 
     const exportedPrompts = prompts.map((prompt) => ({
       serialNumber: prompt.serialNumber,
@@ -24,8 +46,10 @@ export async function GET() {
       promptText: prompt.promptText,
       negativePrompt: prompt.negativePrompt,
       style: prompt.style,
-      category: prompt.category,
+      categoryName: prompt.categoryRef?.name ?? prompt.category ?? null,
       status: prompt.status,
+      isFavorite: prompt.isFavorite,
+      colorLabel: prompt.colorLabel,
       tags: prompt.tags.map((pt) => pt.tag.name),
       referenceImages: prompt.referenceImages.map((img) => ({
         url: img.url,
@@ -53,10 +77,14 @@ export async function GET() {
     }));
 
     const exportData = {
-      version: '1.0',
+      version: '1.1',
       exportedAt: new Date().toISOString(),
+      categories: exportedCategories,
       prompts: exportedPrompts,
     };
+
+    // Silence unused var (kept for reference / future use)
+    void categoryIdToName;
 
     return NextResponse.json(exportData);
   } catch (error) {
@@ -68,19 +96,87 @@ export async function GET() {
   }
 }
 
-// POST /api/import-export — Import data from JSON
+// POST /api/import-export — Import data from JSON (v1.1)
+// 1. Upsert categories by name (resolving parentId from parentName)
+// 2. Import prompts (resolving categoryId from categoryName)
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { version, prompts } = body;
+    const { version, categories, prompts } = body;
 
-    if (!version || !Array.isArray(prompts)) {
+    // Allow both v1.0 (no categories array) and v1.1
+    if (!version) {
       return NextResponse.json(
-        { error: 'Invalid import format: version and prompts array are required' },
+        { error: 'Invalid import format: version is required' },
+        { status: 400 }
+      );
+    }
+    if (!Array.isArray(prompts)) {
+      return NextResponse.json(
+        { error: 'Invalid import format: prompts array is required' },
         { status: 400 }
       );
     }
 
+    // ----- 1. Import categories -----
+    let categoriesCount = 0;
+    const nameToId = new Map<string, string>();
+
+    const categoryList: Array<{
+      name: string;
+      icon?: string;
+      parentName?: string | null;
+    }> = Array.isArray(categories) ? categories : [];
+
+    // Two-pass import: top-level first (parentName === null), then children.
+    // Repeat until no progress is made (handles arbitrary nesting depth).
+    const pending = [...categoryList];
+    let progressMade = true;
+    while (pending.length > 0 && progressMade) {
+      progressMade = false;
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const c = pending[i];
+        const name = typeof c.name === 'string' ? c.name.trim() : '';
+        if (!name) {
+          pending.splice(i, 1);
+          continue;
+        }
+        const parentName =
+          typeof c.parentName === 'string' && c.parentName.trim()
+            ? c.parentName.trim()
+            : null;
+
+        // If parent is required but not yet imported, defer
+        if (parentName && !nameToId.has(parentName)) {
+          continue;
+        }
+
+        const parentId = parentName ? nameToId.get(parentName) ?? null : null;
+        const icon =
+          typeof c.icon === 'string' && c.icon.trim() ? c.icon.trim() : '📂';
+
+        const upserted = await db.category.upsert({
+          where: { name },
+          update: {
+            icon,
+            ...(parentId !== null ? { parentId } : {}),
+          },
+          create: {
+            name,
+            icon,
+            ...(parentId !== null ? { parentId } : {}),
+          },
+        });
+        nameToId.set(name, upserted.id);
+        pending.splice(i, 1);
+        progressMade = true;
+        categoriesCount++;
+      }
+    }
+
+    // Any leftover could not be resolved (missing parent); skip silently.
+
+    // ----- 2. Import prompts -----
     // Get existing max serialNumber to handle duplicates
     const maxResult = await db.prompt.aggregate({
       _max: {
@@ -91,9 +187,11 @@ export async function POST(request: Request) {
 
     // Track which serialNumbers are already in use in the DB
     const existingSerials = new Set(
-      (await db.prompt.findMany({
-        select: { serialNumber: true },
-      })).map((p) => p.serialNumber)
+      (
+        await db.prompt.findMany({
+          select: { serialNumber: true },
+        })
+      ).map((p) => p.serialNumber)
     );
 
     let importedCount = 0;
@@ -131,6 +229,23 @@ export async function POST(request: Request) {
         }
       }
 
+      // Resolve categoryId from categoryName (or `category` field for v1.0)
+      const categoryName =
+        typeof promptData.categoryName === 'string'
+          ? promptData.categoryName.trim()
+          : typeof promptData.category === 'string'
+          ? promptData.category.trim()
+          : '';
+
+      const categoryId = categoryName ? nameToId.get(categoryName) ?? null : null;
+      const categoryLabel = categoryName || promptData.category || 'general';
+
+      // Handle isFavorite / colorLabel defaults
+      const isFavorite =
+        typeof promptData.isFavorite === 'boolean' ? promptData.isFavorite : false;
+      const colorLabel =
+        typeof promptData.colorLabel === 'string' ? promptData.colorLabel : 'none';
+
       // Create the prompt
       const prompt = await db.prompt.create({
         data: {
@@ -139,8 +254,13 @@ export async function POST(request: Request) {
           promptText: promptData.promptText,
           negativePrompt: promptData.negativePrompt || '',
           style: promptData.style || 'cinematic',
-          category: promptData.category || 'general',
+          category: categoryLabel,
           status: promptData.status || 'draft',
+          isFavorite,
+          colorLabel,
+          ...(categoryId
+            ? { categoryRef: { connect: { id: categoryId } } }
+            : {}),
           tags: {
             create: tagConnections.map((tc) => ({
               tagId: tc.tagId,
@@ -203,6 +323,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       message: 'Import completed successfully',
       importedCount,
+      categoriesCount,
     });
   } catch (error) {
     console.error('Error importing data:', error);

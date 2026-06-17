@@ -1,16 +1,26 @@
 import { create } from 'zustand';
-import type { Prompt, CategoryFilter, CreatePromptData, SortOption } from './types';
+import type {
+  Prompt,
+  CreatePromptData,
+  SortOption,
+  Category,
+  ColorLabel,
+  PlayingVideo,
+} from './types';
 
 interface PromptStore {
   prompts: Prompt[];
+  categories: Category[];
   selectedPrompt: Prompt | null;
   searchQuery: string;
-  categoryFilter: CategoryFilter;
+  categoryFilter: string; // 'all' | categoryId
+  favoritesOnly: boolean;
   sortBy: SortOption;
-  sidebarOpen: boolean;
   isCreateDialogOpen: boolean;
   isDetailSheetOpen: boolean;
   isGenerateDialogOpen: boolean;
+  isCategoryDialogOpen: boolean;
+  playingVideo: PlayingVideo | null;
   editingPrompt: Prompt | null;
   isLoading: boolean;
 
@@ -21,40 +31,50 @@ interface PromptStore {
   removePrompt: (id: string) => void;
   setSelectedPrompt: (prompt: Prompt | null) => void;
   setSearchQuery: (query: string) => void;
-  setCategoryFilter: (filter: CategoryFilter) => void;
+  setCategoryFilter: (filter: string) => void;
+  setFavoritesOnly: (value: boolean) => void;
   setSortBy: (sort: SortOption) => void;
-  setSidebarOpen: (open: boolean) => void;
-  toggleSidebar: () => void;
   setCreateDialogOpen: (open: boolean) => void;
   setDetailSheetOpen: (open: boolean) => void;
   setGenerateDialogOpen: (open: boolean) => void;
+  setCategoryDialogOpen: (open: boolean) => void;
+  setPlayingVideo: (video: PlayingVideo | null) => void;
   setEditingPrompt: (prompt: Prompt | null) => void;
   setIsLoading: (loading: boolean) => void;
 
   // Fetch
   fetchPrompts: () => Promise<void>;
+  fetchCategories: () => Promise<void>;
   createPrompt: (data: CreatePromptData) => Promise<Prompt | null>;
   updatePrompt: (id: string, data: Partial<CreatePromptData>) => Promise<Prompt | null>;
   deletePrompt: (id: string) => Promise<boolean>;
+  toggleFavorite: (prompt: Prompt) => Promise<void>;
+  setColorLabel: (prompt: Prompt, color: ColorLabel) => Promise<void>;
+  createCategory: (data: { name: string; icon?: string; parentId?: string | null }) => Promise<Category | null>;
+  updateCategory: (id: string, data: { name?: string; icon?: string; parentId?: string | null }) => Promise<boolean>;
+  deleteCategory: (id: string) => Promise<boolean>;
   deleteReferenceImage: (promptId: string, imageId: string) => Promise<boolean>;
   deleteReferenceVideo: (promptId: string, videoId: string) => Promise<boolean>;
   generateVideo: (promptId: string) => Promise<boolean>;
 
   // Import/Export
   exportData: () => Promise<void>;
-  importData: (data: { version: number; prompts: unknown[] }) => Promise<boolean>;
+  importData: (data: { version: string; prompts: unknown[]; categories?: unknown[] }) => Promise<boolean>;
 }
 
 export const usePromptStore = create<PromptStore>((set, get) => ({
   prompts: [],
+  categories: [],
   selectedPrompt: null,
   searchQuery: '',
   categoryFilter: 'all',
+  favoritesOnly: false,
   sortBy: 'newest',
-  sidebarOpen: false,
   isCreateDialogOpen: false,
   isDetailSheetOpen: false,
   isGenerateDialogOpen: false,
+  isCategoryDialogOpen: false,
+  playingVideo: null,
   editingPrompt: null,
   isLoading: false,
 
@@ -72,16 +92,16 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
   setSelectedPrompt: (prompt) => set({ selectedPrompt: prompt }),
   setSearchQuery: (query) => set({ searchQuery: query }),
   setCategoryFilter: (filter) => set({ categoryFilter: filter }),
+  setFavoritesOnly: (value) => set({ favoritesOnly: value }),
   setSortBy: (sort) => {
     set({ sortBy: sort });
-    // Re-fetch with new sort
     get().fetchPrompts();
   },
-  setSidebarOpen: (open) => set({ sidebarOpen: open }),
-  toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
   setCreateDialogOpen: (open) => set({ isCreateDialogOpen: open, editingPrompt: open ? get().editingPrompt : null }),
   setDetailSheetOpen: (open) => set({ isDetailSheetOpen: open }),
   setGenerateDialogOpen: (open) => set({ isGenerateDialogOpen: open }),
+  setCategoryDialogOpen: (open) => set({ isCategoryDialogOpen: open }),
+  setPlayingVideo: (video) => set({ playingVideo: video }),
   setEditingPrompt: (prompt) => set({ editingPrompt: prompt, isCreateDialogOpen: !!prompt }),
   setIsLoading: (loading) => set({ isLoading: loading }),
 
@@ -89,13 +109,27 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
     set({ isLoading: true });
     try {
       const sortBy = get().sortBy;
-      const res = await fetch(`/api/prompts?sort=${sortBy}`);
+      const params = new URLSearchParams();
+      params.set('sort', sortBy);
+      if (get().favoritesOnly) params.set('favorite', 'true');
+      const res = await fetch(`/api/prompts?${params.toString()}`);
       if (!res.ok) throw new Error('Failed to fetch prompts');
       const data = await res.json();
       set({ prompts: data, isLoading: false });
     } catch (error) {
       console.error('Failed to fetch prompts:', error);
       set({ isLoading: false });
+    }
+  },
+
+  fetchCategories: async () => {
+    try {
+      const res = await fetch('/api/categories');
+      if (!res.ok) throw new Error('Failed to fetch categories');
+      const data = await res.json();
+      set({ categories: data });
+    } catch (error) {
+      console.error('Failed to fetch categories:', error);
     }
   },
 
@@ -144,6 +178,87 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
       return true;
     } catch (error) {
       console.error('Failed to delete prompt:', error);
+      return false;
+    }
+  },
+
+  toggleFavorite: async (prompt) => {
+    try {
+      const res = await fetch(`/api/prompts/${prompt.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isFavorite: !prompt.isFavorite }),
+      });
+      if (!res.ok) throw new Error('Failed to toggle favorite');
+      const updated = await res.json();
+      get().updatePromptInList(updated);
+      if (get().selectedPrompt?.id === prompt.id) {
+        set({ selectedPrompt: updated });
+      }
+    } catch (error) {
+      console.error('Failed to toggle favorite:', error);
+    }
+  },
+
+  setColorLabel: async (prompt, color) => {
+    try {
+      const res = await fetch(`/api/prompts/${prompt.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ colorLabel: color }),
+      });
+      if (!res.ok) throw new Error('Failed to set color label');
+      const updated = await res.json();
+      get().updatePromptInList(updated);
+      if (get().selectedPrompt?.id === prompt.id) {
+        set({ selectedPrompt: updated });
+      }
+    } catch (error) {
+      console.error('Failed to set color label:', error);
+    }
+  },
+
+  createCategory: async (data) => {
+    try {
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error('Failed to create category');
+      const category = await res.json();
+      await get().fetchCategories();
+      return category;
+    } catch (error) {
+      console.error('Failed to create category:', error);
+      return null;
+    }
+  },
+
+  updateCategory: async (id, data) => {
+    try {
+      const res = await fetch(`/api/categories/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error('Failed to update category');
+      await get().fetchCategories();
+      return true;
+    } catch (error) {
+      console.error('Failed to update category:', error);
+      return false;
+    }
+  },
+
+  deleteCategory: async (id) => {
+    try {
+      const res = await fetch(`/api/categories/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete category');
+      await get().fetchCategories();
+      return true;
+    } catch (error) {
+      console.error('Failed to delete category:', error);
       return false;
     }
   },
@@ -231,8 +346,7 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
       });
       if (!res.ok) throw new Error('Failed to import data');
       const result = await res.json();
-      // Refresh prompts after import
-      await get().fetchPrompts();
+      await Promise.all([get().fetchPrompts(), get().fetchCategories()]);
       return true;
     } catch (error) {
       console.error('Failed to import data:', error);

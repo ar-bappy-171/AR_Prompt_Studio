@@ -33,6 +33,22 @@ export interface Tag {
   name: string;
 }
 
+export interface CategoryRef {
+  id: string;
+  name: string;
+  icon: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  icon: string;
+  parentId: string | null;
+  createdAt: string;
+}
+
+export type ColorLabel = 'none' | 'red' | 'green' | 'yellow' | 'blue' | 'purple';
+
 export interface Prompt {
   id: string;
   serialNumber: number;
@@ -42,6 +58,10 @@ export interface Prompt {
   style: string;
   status: 'draft' | 'ready' | 'generating' | 'completed';
   category: string;
+  isFavorite: boolean;
+  colorLabel: ColorLabel;
+  categoryId: string | null;
+  categoryRef: CategoryRef | null;
   referenceImages: ReferenceImage[];
   referenceVideos: ReferenceVideo[];
   generatedVideos: GeneratedVideo[];
@@ -56,10 +76,28 @@ export interface CreatePromptData {
   negativePrompt?: string;
   style?: string;
   category?: string;
+  categoryId?: string | null;
   serialNumber?: number;
+  isFavorite?: boolean;
+  colorLabel?: ColorLabel;
   tags?: string[];
 }
 
-export type CategoryFilter = 'all' | 'cinematic' | 'animation' | 'abstract' | 'nature' | 'general';
-export type SortOption = 'newest' | 'oldest' | 'title-asc' | 'title-desc' | 'serial' | 'most-refs' | 'recently-updated';
+export type SortOption =
+  | 'newest'
+  | 'oldest'
+  | 'title-asc'
+  | 'title-desc'
+  | 'serial'
+  | 'most-refs'
+  | 'recently-updated'
+  | 'favorites';
+
 export type ThemeOption = 'dark' | 'light';
+
+// A playing video in the pop-up modal can be either a reference video or a generated video.
+export interface PlayingVideo {
+  url: string;
+  fileName: string;
+  kind: 'reference' | 'generated';
+}

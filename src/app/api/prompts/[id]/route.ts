@@ -15,6 +15,7 @@ export async function GET(
         referenceImages: true,
         referenceVideos: true,
         generatedVideos: true,
+        categoryRef: { select: { id: true, name: true, icon: true } },
         tags: {
           include: {
             tag: true,
@@ -62,7 +63,19 @@ export async function PUT(
     }
 
     const body = await request.json();
-    const { title, promptText, negativePrompt, style, category, status, tags, serialNumber } = body;
+    const {
+      title,
+      promptText,
+      negativePrompt,
+      style,
+      category,
+      status,
+      tags,
+      serialNumber,
+      isFavorite,
+      colorLabel,
+      categoryId,
+    } = body;
 
     // If tags are provided, update them
     if (tags && Array.isArray(tags)) {
@@ -91,21 +104,56 @@ export async function PUT(
       }
     }
 
+    // Build update data
+    const updateData: Record<string, unknown> = {
+      ...(title !== undefined && { title }),
+      ...(promptText !== undefined && { promptText }),
+      ...(negativePrompt !== undefined && { negativePrompt }),
+      ...(style !== undefined && { style }),
+      ...(category !== undefined && { category }),
+      ...(status !== undefined && { status }),
+      ...(serialNumber !== undefined && { serialNumber: Number(serialNumber) }),
+      ...(isFavorite !== undefined && { isFavorite: !!isFavorite }),
+      ...(colorLabel !== undefined && { colorLabel }),
+    };
+
+    // Handle categoryId changes: also sync the `category` string field
+    if (categoryId !== undefined) {
+      if (categoryId === null || categoryId === '') {
+        // Detach from category
+        updateData.categoryId = null;
+        // Backward-compat: keep existing `category` string OR reset to 'general'
+        if (category === undefined) {
+          updateData.category = 'general';
+        }
+      } else {
+        // Verify the category exists
+        const cat = await db.category.findUnique({
+          where: { id: categoryId },
+          select: { id: true, name: true },
+        });
+        if (!cat) {
+          return NextResponse.json(
+            { error: 'Referenced categoryId not found' },
+            { status: 400 }
+          );
+        }
+        updateData.categoryId = cat.id;
+        // Sync the denormalized category label to the new category name
+        if (category === undefined) {
+          updateData.category = cat.name;
+        }
+      }
+    }
+
     const prompt = await db.prompt.update({
       where: { id },
-      data: {
-        ...(title !== undefined && { title }),
-        ...(promptText !== undefined && { promptText }),
-        ...(negativePrompt !== undefined && { negativePrompt }),
-        ...(style !== undefined && { style }),
-        ...(category !== undefined && { category }),
-        ...(status !== undefined && { status }),
-        ...(serialNumber !== undefined && { serialNumber: Number(serialNumber) }),
-      },
+      data: updateData,
       include: {
         referenceImages: true,
         referenceVideos: true,
         generatedVideos: true,
+        categoryRef: { select: { id: true, name: true, icon: true } },
         tags: {
           include: {
             tag: true,

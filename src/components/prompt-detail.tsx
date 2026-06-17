@@ -1,6 +1,19 @@
 'use client';
 
-import { Camera, Film, Pencil, Play, Trash2, Image as ImageIcon, Video, Copy, Hash } from 'lucide-react';
+import {
+  Camera,
+  Film,
+  Pencil,
+  Play,
+  Trash2,
+  Image as ImageIcon,
+  Video,
+  Copy,
+  Hash,
+  Star,
+  Sparkles,
+  MoreHorizontal,
+} from 'lucide-react';
 import {
   Sheet,
   SheetContent,
@@ -13,10 +26,6 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { StatusBadge } from '@/components/status-badge';
-import { usePromptStore } from '@/lib/store';
-import { useTheme } from '@/lib/theme-provider';
-import type { Prompt } from '@/lib/types';
-import { toast } from 'sonner';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,10 +37,40 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+} from '@/components/ui/dropdown-menu';
+import { usePromptStore } from '@/lib/store';
+import { useTheme } from '@/lib/theme-provider';
+import type { Prompt, ColorLabel } from '@/lib/types';
+import { toast } from 'sonner';
 
 function formatSerialNumber(num: number): string {
   return `#${String(num).padStart(3, '0')}`;
 }
+
+const COLOR_DOT: Record<ColorLabel, string> = {
+  none: '',
+  red: 'bg-red-500',
+  green: 'bg-green-500',
+  yellow: 'bg-yellow-500',
+  blue: 'bg-blue-500',
+  purple: 'bg-purple-500',
+};
+
+const COLOR_OPTIONS: { value: ColorLabel; label: string; dot: string }[] = [
+  { value: 'none', label: 'No label', dot: 'bg-muted-foreground/40' },
+  { value: 'red', label: 'Red', dot: 'bg-red-500' },
+  { value: 'green', label: 'Green', dot: 'bg-green-500' },
+  { value: 'yellow', label: 'Yellow', dot: 'bg-yellow-500' },
+  { value: 'blue', label: 'Blue', dot: 'bg-blue-500' },
+  { value: 'purple', label: 'Purple', dot: 'bg-purple-500' },
+];
 
 export function PromptDetail() {
   const {
@@ -43,6 +82,9 @@ export function PromptDetail() {
     setGenerateDialogOpen,
     deletePrompt,
     fetchPrompts,
+    toggleFavorite,
+    setColorLabel,
+    setPlayingVideo,
   } = usePromptStore();
   const { theme } = useTheme();
 
@@ -58,10 +100,7 @@ export function PromptDetail() {
 
   const iconAccentClass = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
   const iconTealClass = theme === 'dark' ? 'text-teal-400' : 'text-blue-400';
-
-  const genBtnClass = theme === 'dark'
-    ? 'text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10'
-    : 'text-blue-500 hover:text-blue-400 hover:bg-blue-500/10';
+  const accentText = theme === 'dark' ? 'text-emerald-400' : 'text-blue-600';
 
   const genBadgeCompleted = theme === 'dark'
     ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
@@ -97,6 +136,10 @@ export function PromptDetail() {
     }
   };
 
+  const handlePlayVideo = (url: string, fileName: string, kind: 'reference' | 'generated') => {
+    setPlayingVideo({ url, fileName, kind });
+  };
+
   return (
     <Sheet open={isDetailSheetOpen} onOpenChange={(open) => {
       setDetailSheetOpen(open);
@@ -107,15 +150,27 @@ export function PromptDetail() {
           <SheetHeader className="p-6 pb-4">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <Hash className={`w-4 h-4 ${iconAccentClass}`} />
-                  <span className={`text-sm font-bold ${theme === 'dark' ? 'text-emerald-400' : 'text-blue-600'}`}>
+                  <span className={`text-sm font-bold ${accentText}`}>
                     {formatSerialNumber(selectedPrompt.serialNumber)}
                   </span>
+                  {selectedPrompt.colorLabel !== 'none' && (
+                    <span className={`w-3 h-3 rounded-full ${COLOR_DOT[selectedPrompt.colorLabel]}`} />
+                  )}
+                  <button
+                    onClick={() => toggleFavorite(selectedPrompt)}
+                    className={`flex items-center gap-1 text-xs ${selectedPrompt.isFavorite ? accentText : 'text-muted-foreground hover:text-foreground'}`}
+                    title="Toggle favorite"
+                  >
+                    <Star className={`w-3.5 h-3.5 ${selectedPrompt.isFavorite ? 'fill-current' : ''}`} />
+                    {selectedPrompt.isFavorite ? 'Favorite' : 'Not favorite'}
+                  </button>
                 </div>
                 <SheetTitle className="text-lg leading-tight">{selectedPrompt.title}</SheetTitle>
-                <SheetDescription className="text-xs capitalize">
-                  {selectedPrompt.category} · {selectedPrompt.style || 'No style'}
+                <SheetDescription className="text-xs capitalize flex items-center gap-1">
+                  {selectedPrompt.categoryRef?.icon && <span>{selectedPrompt.categoryRef.icon}</span>}
+                  {selectedPrompt.categoryRef?.name || selectedPrompt.category} · {selectedPrompt.style || 'No style'}
                 </SheetDescription>
               </div>
               <StatusBadge status={selectedPrompt.status as Prompt['status']} />
@@ -130,34 +185,63 @@ export function PromptDetail() {
                 onClick={handleGenerate}
                 className={`${accentBtnClass} gap-1.5 flex-1`}
               >
-                <Play className="w-3.5 h-3.5" />
-                Generate Video
+                <Sparkles className="w-3.5 h-3.5" />
+                Generate
               </Button>
               <Button size="sm" variant="outline" onClick={handleEdit} className="gap-1.5">
                 <Pencil className="w-3.5 h-3.5" />
                 Edit
               </Button>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button size="sm" variant="outline" className="gap-1.5 text-destructive hover:bg-destructive/10 border-destructive/30">
-                    <Trash2 className="w-3.5 h-3.5" />
+              {/* Color label + delete in a "more" menu for compactness */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" className="px-2">
+                    <MoreHorizontal className="w-3.5 h-3.5" />
                   </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent className="bg-card border-border/50">
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Delete Prompt</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Are you sure you want to delete &quot;{selectedPrompt.title}&quot;? This action cannot be undone.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleDelete} className="bg-destructive text-white hover:bg-destructive/90">
-                      Delete
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44 bg-card border-border/50">
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Color Label</DropdownMenuLabel>
+                  {COLOR_OPTIONS.map((opt) => (
+                    <DropdownMenuItem
+                      key={opt.value}
+                      className="flex items-center gap-2 cursor-pointer py-1.5"
+                      onClick={() => setColorLabel(selectedPrompt, opt.value)}
+                    >
+                      <span className={`w-3 h-3 rounded-full ${opt.dot}`} />
+                      <span className="text-sm">{opt.label}</span>
+                      {selectedPrompt.colorLabel === opt.value && (
+                        <span className={`ml-auto text-xs ${accentText}`}>●</span>
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <DropdownMenuItem
+                        className="flex items-center gap-2 cursor-pointer py-1.5 text-destructive focus:text-destructive"
+                        onSelect={(e) => e.preventDefault()}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span className="text-sm">Delete prompt</span>
+                      </DropdownMenuItem>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent className="bg-card border-border/50">
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Delete Prompt</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          Are you sure you want to delete &quot;{selectedPrompt.title}&quot;? This action cannot be undone.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleDelete} className="bg-destructive text-white hover:bg-destructive/90">
+                          Delete
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
 
             <Separator className="bg-border/50" />
@@ -239,7 +323,7 @@ export function PromptDetail() {
               )}
             </div>
 
-            {/* Reference Videos */}
+            {/* Reference Videos — click to open in pop-up modal */}
             <div className="space-y-2">
               <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
                 <Film className={`w-4 h-4 ${iconTealClass}`} />
@@ -249,17 +333,30 @@ export function PromptDetail() {
               {selectedPrompt.referenceVideos && selectedPrompt.referenceVideos.length > 0 ? (
                 <div className="space-y-2">
                   {selectedPrompt.referenceVideos.map((vid) => (
-                    <div key={vid.id} className="rounded-lg overflow-hidden border border-border/50 bg-secondary/20">
-                      <video
-                        src={vid.url}
-                        controls
-                        className="w-full max-h-40"
-                        preload="metadata"
-                      />
-                      <div className="p-1.5">
-                        <p className="text-[10px] text-muted-foreground truncate">{vid.fileName}</p>
+                    <button
+                      key={vid.id}
+                      onClick={() => handlePlayVideo(vid.url, vid.fileName, 'reference')}
+                      className="w-full rounded-lg overflow-hidden border border-border/50 bg-secondary/20 hover:border-border transition-colors text-left group/vid"
+                    >
+                      <div className="relative aspect-video bg-black/50">
+                        <video
+                          src={vid.url}
+                          className="w-full h-full object-cover"
+                          preload="metadata"
+                          muted
+                        />
+                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/vid:opacity-100 transition-opacity">
+                          <div className={`w-10 h-10 rounded-full ${theme === 'dark' ? 'bg-emerald-500/90' : 'bg-blue-500/90'} flex items-center justify-center`}>
+                            <Play className="w-4 h-4 text-white fill-white" />
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                      <div className="p-1.5 flex items-center gap-1.5">
+                        <Film className="w-3 h-3 text-muted-foreground" />
+                        <p className="text-[10px] text-muted-foreground truncate flex-1">{vid.fileName}</p>
+                        <span className="text-[10px] text-muted-foreground">Click to play</span>
+                      </div>
+                    </button>
                   ))}
                 </div>
               ) : (
@@ -272,23 +369,34 @@ export function PromptDetail() {
 
             <Separator className="bg-border/50" />
 
-            {/* Generated Videos */}
+            {/* Generated Videos — click to open in pop-up modal */}
             <div className="space-y-2">
               <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
-                <Play className={`w-4 h-4 ${iconAccentClass}`} />
+                <Sparkles className={`w-4 h-4 ${iconAccentClass}`} />
                 Generated Videos
                 <span className="text-xs text-muted-foreground">({selectedPrompt.generatedVideos?.length || 0})</span>
               </h4>
               {selectedPrompt.generatedVideos && selectedPrompt.generatedVideos.length > 0 ? (
                 <div className="space-y-2">
                   {selectedPrompt.generatedVideos.map((gen) => (
-                    <div key={gen.id} className="rounded-lg overflow-hidden border border-border/50 bg-secondary/20">
-                      <video
-                        src={gen.url}
-                        controls
-                        className="w-full max-h-48"
-                        preload="metadata"
-                      />
+                    <button
+                      key={gen.id}
+                      onClick={() => handlePlayVideo(gen.url, gen.fileName, 'generated')}
+                      className="w-full rounded-lg overflow-hidden border border-border/50 bg-secondary/20 hover:border-border transition-colors text-left group/gen"
+                    >
+                      <div className="relative aspect-video bg-black/50">
+                        <video
+                          src={gen.url}
+                          className="w-full h-full object-cover"
+                          preload="metadata"
+                          muted
+                        />
+                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/gen:opacity-100 transition-opacity">
+                          <div className={`w-10 h-10 rounded-full ${theme === 'dark' ? 'bg-emerald-500/90' : 'bg-blue-500/90'} flex items-center justify-center`}>
+                            <Play className="w-4 h-4 text-white fill-white" />
+                          </div>
+                        </div>
+                      </div>
                       <div className="p-2 flex items-center justify-between">
                         <p className="text-xs text-muted-foreground truncate">{gen.fileName}</p>
                         <Badge variant="outline" className={`text-[10px] ${
@@ -297,7 +405,7 @@ export function PromptDetail() {
                           {gen.status}
                         </Badge>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               ) : (
@@ -308,7 +416,7 @@ export function PromptDetail() {
                     size="sm"
                     variant="ghost"
                     onClick={handleGenerate}
-                    className={`mt-2 ${genBtnClass} text-xs h-7`}
+                    className={`mt-2 ${theme === 'dark' ? 'text-emerald-400 hover:bg-emerald-500/10' : 'text-blue-500 hover:bg-blue-500/10'} text-xs h-7`}
                   >
                     Generate one now
                   </Button>

@@ -16,12 +16,27 @@ model Prompt {
   style           String            @default("cinematic")
   status          String            @default("draft") // draft, ready, generating, completed
   category        String            @default("general")
+  isFavorite      Boolean           @default(false)
+  colorLabel      String            @default("none") // none, red, green, yellow, blue, purple
+  categoryId      String?
+  categoryRef     Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   referenceImages ReferenceImage[]
   referenceVideos ReferenceVideo[]
   generatedVideos GeneratedVideo[]
   tags            PromptTag[]
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
+}
+
+model Category {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  icon      String     @default("📂")
+  parentId  String?
+  parent    Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Category[] @relation("CategoryHierarchy")
+  prompts   Prompt[]
+  createdAt DateTime   @default(now())
 }
 
 model ReferenceImage {

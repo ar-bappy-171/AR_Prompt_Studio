@@ -1,11 +1,29 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
-// GET /api/prompts — List all prompts with relations, supports sort
+// GET /api/prompts — List all prompts with relations, supports sort & filters
+// Query params:
+//   sort: newest | oldest | title-asc | title-desc | serial | most-refs | recently-updated (default)
+//   favorite: 'true' to filter only favorite prompts
+//   categoryId: filter by category id
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const sort = searchParams.get('sort') || 'recently-updated';
+    const favorite = searchParams.get('favorite');
+    const categoryId = searchParams.get('categoryId');
+
+    // Build where clause for filters
+    const where: {
+      isFavorite?: boolean;
+      categoryId?: string;
+    } = {};
+    if (favorite === 'true') {
+      where.isFavorite = true;
+    }
+    if (categoryId) {
+      where.categoryId = categoryId;
+    }
 
     let orderBy: Record<string, string> = {};
     switch (sort) {
@@ -30,20 +48,24 @@ export async function GET(request: Request) {
         break;
     }
 
+    const include = {
+      referenceImages: true,
+      referenceVideos: true,
+      generatedVideos: true,
+      categoryRef: { select: { id: true, name: true, icon: true } },
+      tags: {
+        include: {
+          tag: true,
+        },
+      },
+    };
+
     let prompts;
     if (sort === 'most-refs') {
       // Sort by total reference count (images + videos)
       prompts = await db.prompt.findMany({
-        include: {
-          referenceImages: true,
-          referenceVideos: true,
-          generatedVideos: true,
-          tags: {
-            include: {
-              tag: true,
-            },
-          },
-        },
+        where,
+        include,
       });
       prompts.sort((a, b) => {
         const aCount = a.referenceImages.length + a.referenceVideos.length;
@@ -52,17 +74,9 @@ export async function GET(request: Request) {
       });
     } else {
       prompts = await db.prompt.findMany({
+        where,
         orderBy,
-        include: {
-          referenceImages: true,
-          referenceVideos: true,
-          generatedVideos: true,
-          tags: {
-            include: {
-              tag: true,
-            },
-          },
-        },
+        include,
       });
     }
 
@@ -86,7 +100,18 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { title, promptText, negativePrompt, style, category, serialNumber, tags } = body;
+    const {
+      title,
+      promptText,
+      negativePrompt,
+      style,
+      category,
+      serialNumber,
+      tags,
+      isFavorite,
+      colorLabel,
+      categoryId,
+    } = body;
 
     if (!title || !promptText) {
       return NextResponse.json(
@@ -103,6 +128,26 @@ export async function POST(request: Request) {
         select: { serialNumber: true },
       });
       assignedSerialNumber = (maxPrompt?.serialNumber || 0) + 1;
+    }
+
+    // Resolve category label from categoryId if provided (backward-compat display)
+    let resolvedCategoryLabel: string | undefined = category;
+    let categoryConnectId: string | null = null;
+    if (categoryId) {
+      const cat = await db.category.findUnique({
+        where: { id: categoryId },
+        select: { id: true, name: true },
+      });
+      if (cat) {
+        categoryConnectId = cat.id;
+        // Prefer the category name from the resolved category
+        resolvedCategoryLabel = cat.name;
+      } else {
+        return NextResponse.json(
+          { error: 'Referenced categoryId not found' },
+          { status: 400 }
+        );
+      }
     }
 
     // Handle tags: create them if they don't exist
@@ -130,8 +175,13 @@ export async function POST(request: Request) {
         promptText,
         negativePrompt: negativePrompt || '',
         style: style || 'cinematic',
-        category: category || 'general',
+        category: resolvedCategoryLabel || 'general',
         status: 'draft',
+        isFavorite: typeof isFavorite === 'boolean' ? isFavorite : false,
+        colorLabel: typeof colorLabel === 'string' ? colorLabel : 'none',
+        ...(categoryConnectId
+          ? { categoryRef: { connect: { id: categoryConnectId } } }
+          : {}),
         tags: {
           create: tagConnections.map((tc) => ({
             tagId: tc.tagId,
@@ -142,6 +192,7 @@ export async function POST(request: Request) {
         referenceImages: true,
         referenceVideos: true,
         generatedVideos: true,
+        categoryRef: { select: { id: true, name: true, icon: true } },
         tags: {
           include: {
             tag: true,
