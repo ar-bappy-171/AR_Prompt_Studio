@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AR Prompt Studio">
+  <defs>
+    <linearGradient id="brandGradM" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#14b8a6"/>
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed background for maskable safe zone -->
+  <rect x="0" y="0" width="512" height="512" fill="url(#brandGradM)"/>
+
+  <!-- Film glyph centered within the 80% safe zone -->
+  <g fill="none" stroke="#ffffff" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" transform="translate(256 256)">
+    <rect x="-72" y="-72" width="144" height="144" rx="16"/>
+    <line x1="-72" y1="-32" x2="72" y2="-32"/>
+    <line x1="-72" y1="32" x2="72" y2="32"/>
+    <line x1="-32" y1="-72" x2="-32" y2="72"/>
+    <line x1="32" y1="-72" x2="32" y2="72"/>
+  </g>
+</svg>

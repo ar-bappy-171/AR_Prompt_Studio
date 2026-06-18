@@ -221,3 +221,24 @@ Stage Summary:
 - Users can now add reference videos from: YouTube (any link format), Vimeo (any link format), Direct file URLs (.mp4/.webm), or Local upload — with auto-detection or explicit platform choice
 - YouTube/Vimeo play in an embedded iframe player; direct/local files play in native HTML5 video player
 - Lint: zero errors. Dev server: running on port 3000.
+
+---
+Task ID: pwa-1
+Agent: main (Z.ai Code)
+Task: Fix PWA install icon to match app branding + add install discovery prompt
+
+Work Log:
+- Found app icon was pointing to generic Z.ai logo (https://z-cdn.chatglm.cn/z-ai/static/logo.svg) in layout.tsx, causing installed-app icon to mismatch the header logo
+- Authored brand SVG icons: public/icon.svg (Film glyph on blue→teal gradient rounded square + accent dot) and public/icon-maskable.svg (full-bleed for Android adaptive icons)
+- Rasterized via agent-browser (sharp native lib unavailable): icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png, apple-touch-icon.png (180), favicon-32.png
+- Created public/manifest.webmanifest with name/short_name/start_url/scope/display:standand/theme_color/icons(any+maskable)
+- Updated src/app/layout.tsx metadata: manifest link, full icon set (32/192/512/svg), apple-touch-icon, appleWebApp config, formatDetection; added Viewport export with themeColor + viewportFit:cover for iOS safe area
+- Created src/components/install-prompt.tsx: captures beforeinstallprompt (Chrome/Edge/Android), shows iOS Share→Add to Home Screen hint (iOS never fires the event), 14-day dismiss persistence in localStorage, never shows in standalone mode, spring-animated bottom sheet
+- Verified via agent-browser: manifest served (200 application/manifest+json), all icons 200, all <link> tags present in head, install prompt renders on simulated beforeinstallprompt with Install/Not now/X buttons, dismiss persists, no console errors
+- Verified icon visually via VLM (glm-4.6v): confirms rounded square + blue→teal gradient + white film/grid symbol + accent dot — matches header logo
+
+Stage Summary:
+- App is now a valid installable PWA with on-brand icons (Film glyph + blue/teal gradient) at all required sizes
+- iOS users get "Share → Add to Home Screen" hint; Chrome/Edge/Android users get native install prompt
+- Dismiss is remembered 14 days; prompt suppressed once running standalone or already installed
+- All lint clean, dev server healthy, no runtime errors

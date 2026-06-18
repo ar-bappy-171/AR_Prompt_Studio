@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AR Prompt Studio">
+  <defs>
+    <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#14b8a6"/>
+    </linearGradient>
+    <linearGradient id="brandGradDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#10b981"/>
+      <stop offset="1" stop-color="#14b8a6"/>
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dx="0" dy="8" result="off"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background: rounded square with brand gradient -->
+  <rect x="32" y="32" width="448" height="448" rx="112" ry="112" fill="url(#brandGrad)"/>
+
+  <!-- Subtle inner sheen -->
+  <rect x="32" y="32" width="448" height="224" rx="112" ry="112" fill="#ffffff" opacity="0.08"/>
+
+  <!-- Film glyph (Lucide "film" style, white) -->
+  <g fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" filter="url(#softShadow)">
+    <rect x="168" y="168" width="176" height="176" rx="20"/>
+    <line x1="168" y1="216" x2="344" y2="216"/>
+    <line x1="168" y1="296" x2="344" y2="296"/>
+    <line x1="216" y1="168" x2="216" y2="344"/>
+    <line x1="296" y1="168" x2="296" y2="344"/>
+  </g>
+
+  <!-- Small accent dot (AR sparkle) -->
+  <circle cx="372" cy="148" r="18" fill="#ffffff" opacity="0.9"/>
+  <circle cx="372" cy="148" r="8" fill="#14b8a6"/>
+</svg>
