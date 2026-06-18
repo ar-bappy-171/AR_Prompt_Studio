@@ -74,6 +74,9 @@ export async function PUT(
       serialNumber,
       isFavorite,
       colorLabel,
+      isHidden,
+      thumbnailType,
+      thumbnailMediaId,
       categoryId,
     } = body;
 
@@ -115,6 +118,11 @@ export async function PUT(
       ...(serialNumber !== undefined && { serialNumber: Number(serialNumber) }),
       ...(isFavorite !== undefined && { isFavorite: !!isFavorite }),
       ...(colorLabel !== undefined && { colorLabel }),
+      ...(isHidden !== undefined && { isHidden: !!isHidden }),
+      ...(thumbnailType !== undefined && { thumbnailType }),
+      ...(thumbnailMediaId !== undefined && {
+        thumbnailMediaId: thumbnailMediaId === null ? null : String(thumbnailMediaId),
+      }),
     };
 
     // Handle categoryId changes: also sync the `category` string field

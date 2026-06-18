@@ -6,6 +6,8 @@ import type {
   Category,
   ColorLabel,
   PlayingVideo,
+  ViewMode,
+  ThumbnailType,
 } from './types';
 
 interface PromptStore {
@@ -15,7 +17,9 @@ interface PromptStore {
   searchQuery: string;
   categoryFilter: string; // 'all' | categoryId
   favoritesOnly: boolean;
+  showHidden: boolean; // when false (default), hidden prompts are excluded from "All" view
   sortBy: SortOption;
+  viewMode: ViewMode; // grid | list (#17)
   isCreateDialogOpen: boolean;
   isDetailSheetOpen: boolean;
   isGenerateDialogOpen: boolean;
@@ -33,7 +37,9 @@ interface PromptStore {
   setSearchQuery: (query: string) => void;
   setCategoryFilter: (filter: string) => void;
   setFavoritesOnly: (value: boolean) => void;
+  setShowHidden: (value: boolean) => void;
   setSortBy: (sort: SortOption) => void;
+  setViewMode: (mode: ViewMode) => void;
   setCreateDialogOpen: (open: boolean) => void;
   setDetailSheetOpen: (open: boolean) => void;
   setGenerateDialogOpen: (open: boolean) => void;
@@ -50,6 +56,8 @@ interface PromptStore {
   deletePrompt: (id: string) => Promise<boolean>;
   toggleFavorite: (prompt: Prompt) => Promise<void>;
   setColorLabel: (prompt: Prompt, color: ColorLabel) => Promise<void>;
+  setHidden: (prompt: Prompt, hidden: boolean) => Promise<void>;
+  setThumbnail: (prompt: Prompt, type: ThumbnailType, mediaId: string | null) => Promise<void>;
   createCategory: (data: { name: string; icon?: string; parentId?: string | null }) => Promise<Category | null>;
   updateCategory: (id: string, data: { name?: string; icon?: string; parentId?: string | null }) => Promise<boolean>;
   deleteCategory: (id: string) => Promise<boolean>;
@@ -69,7 +77,9 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
   searchQuery: '',
   categoryFilter: 'all',
   favoritesOnly: false,
+  showHidden: false,
   sortBy: 'newest',
+  viewMode: 'grid',
   isCreateDialogOpen: false,
   isDetailSheetOpen: false,
   isGenerateDialogOpen: false,
@@ -91,12 +101,20 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
     })),
   setSelectedPrompt: (prompt) => set({ selectedPrompt: prompt }),
   setSearchQuery: (query) => set({ searchQuery: query }),
-  setCategoryFilter: (filter) => set({ categoryFilter: filter }),
+  setCategoryFilter: (filter) => {
+    set({ categoryFilter: filter });
+    get().fetchPrompts();
+  },
   setFavoritesOnly: (value) => set({ favoritesOnly: value }),
+  setShowHidden: (value) => {
+    set({ showHidden: value });
+    get().fetchPrompts();
+  },
   setSortBy: (sort) => {
     set({ sortBy: sort });
     get().fetchPrompts();
   },
+  setViewMode: (mode) => set({ viewMode: mode }),
   setCreateDialogOpen: (open) => set({ isCreateDialogOpen: open, editingPrompt: open ? get().editingPrompt : null }),
   setDetailSheetOpen: (open) => set({ isDetailSheetOpen: open }),
   setGenerateDialogOpen: (open) => set({ isGenerateDialogOpen: open }),
@@ -112,6 +130,13 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
       const params = new URLSearchParams();
       params.set('sort', sortBy);
       if (get().favoritesOnly) params.set('favorite', 'true');
+      // Hidden prompt handling:
+      // - When a specific category is selected, the backend includes hidden prompts
+      //   (they live in their category). We pass categoryId so the server filters correctly.
+      // - For the "All" view, hidden prompts are excluded unless showHidden is true.
+      const cat = get().categoryFilter;
+      if (cat !== 'all') params.set('categoryId', cat);
+      if (get().showHidden) params.set('showHidden', 'true');
       const res = await fetch(`/api/prompts?${params.toString()}`);
       if (!res.ok) throw new Error('Failed to fetch prompts');
       const data = await res.json();
@@ -162,6 +187,11 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
       get().updatePromptInList(prompt);
       if (get().selectedPrompt?.id === id) {
         set({ selectedPrompt: prompt });
+      }
+      // If the update affects server-side filtering (hidden state or category
+      // membership), re-fetch so the visible list stays consistent.
+      if (data.isHidden !== undefined || data.categoryId !== undefined) {
+        await get().fetchPrompts();
       }
       return prompt;
     } catch (error) {
@@ -215,6 +245,44 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
       }
     } catch (error) {
       console.error('Failed to set color label:', error);
+    }
+  },
+
+  setHidden: async (prompt, hidden) => {
+    try {
+      const res = await fetch(`/api/prompts/${prompt.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isHidden: hidden }),
+      });
+      if (!res.ok) throw new Error('Failed to set hidden state');
+      const updated = await res.json();
+      get().updatePromptInList(updated);
+      if (get().selectedPrompt?.id === prompt.id) {
+        set({ selectedPrompt: updated });
+      }
+      // Re-fetch because hidden prompts are filtered server-side for the "All" view
+      await get().fetchPrompts();
+    } catch (error) {
+      console.error('Failed to set hidden state:', error);
+    }
+  },
+
+  setThumbnail: async (prompt, type, mediaId) => {
+    try {
+      const res = await fetch(`/api/prompts/${prompt.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ thumbnailType: type, thumbnailMediaId: mediaId }),
+      });
+      if (!res.ok) throw new Error('Failed to set thumbnail');
+      const updated = await res.json();
+      get().updatePromptInList(updated);
+      if (get().selectedPrompt?.id === prompt.id) {
+        set({ selectedPrompt: updated });
+      }
+    } catch (error) {
+      console.error('Failed to set thumbnail:', error);
     }
   },
 

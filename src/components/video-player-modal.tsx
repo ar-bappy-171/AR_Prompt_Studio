@@ -1,11 +1,31 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Film, Video, Youtube } from 'lucide-react';
+import { X, Film, Video, Youtube, Repeat, Volume2, VolumeX, Gauge } from 'lucide-react';
 import { usePromptStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme-provider';
 import { resolveEmbedUrl } from '@/lib/video-platform';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@/components/ui/dropdown-menu';
 
+/**
+ * VideoPlayerModal — full-screen video player.
+ *
+ * Features (#16):
+ *  - Loop toggle (default on for reference material)
+ *  - Mute toggle (default muted so autoplay isn't jarring)
+ *  - Playback speed (0.5× / 0.75× / 1× / 1.25× / 1.5× / 2×)
+ * Only applies to direct/local HTML5 <video> files. YouTube/Vimeo use their
+ * native iframe controls.
+ *
+ * The controls inner component is keyed by the video URL so its state resets
+ * naturally per-video (no setState-in-effect needed).
+ */
 export function VideoPlayerModal() {
   const { playingVideo, setPlayingVideo } = usePromptStore();
   const { theme } = useTheme();
@@ -16,7 +36,6 @@ export function VideoPlayerModal() {
       ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
       : 'bg-blue-500/15 text-blue-600 border-blue-500/30';
 
-  // Determine rendering strategy
   const platform = playingVideo?.platform || 'direct';
   const embedUrl =
     playingVideo && (platform === 'youtube' || platform === 'vimeo')
@@ -66,9 +85,8 @@ export function VideoPlayerModal() {
             </div>
 
             {/* Player */}
-            <div className="bg-black">
+            <div className="bg-black relative">
               {embedUrl ? (
-                // YouTube / Vimeo iframe embed
                 <div className="relative w-full" style={{ paddingBottom: '56.25%' }}>
                   <iframe
                     src={embedUrl}
@@ -80,13 +98,10 @@ export function VideoPlayerModal() {
                   />
                 </div>
               ) : (
-                // Direct file / local — native HTML5 video player
-                <video
-                  src={playingVideo.url}
-                  controls
-                  autoPlay
-                  className="w-full max-h-[70vh]"
-                  preload="metadata"
+                <DirectVideoPlayer
+                  key={playingVideo.url}
+                  url={playingVideo.url}
+                  accentText={accentText}
                 />
               )}
             </div>
@@ -96,3 +111,86 @@ export function VideoPlayerModal() {
     </AnimatePresence>
   );
 }
+
+interface DirectVideoPlayerProps {
+  url: string;
+  accentText: string;
+}
+
+function DirectVideoPlayer({ url, accentText }: DirectVideoPlayerProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  // Sensible defaults: muted + looping so reference material replays smoothly
+  const [loop, setLoop] = useState(true);
+  const [muted, setMuted] = useState(true);
+  const [speed, setSpeed] = useState(1);
+
+  // Apply control changes to the underlying <video> element
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.playbackRate = speed;
+    v.muted = muted;
+    v.loop = loop;
+  }, [speed, muted, loop]);
+
+  const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  const ctrlBtn =
+    'w-9 h-9 rounded-md flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition-colors';
+
+  return (
+    <>
+      <video
+        ref={videoRef}
+        src={url}
+        controls
+        autoPlay
+        className="w-full max-h-[70vh]"
+        preload="metadata"
+      />
+      {/* Custom control overlay */}
+      <div className="absolute bottom-0 left-0 right-0 flex items-center gap-1 px-3 py-2 bg-gradient-to-t from-black/80 to-transparent pointer-events-none">
+        <button
+          onClick={() => setLoop((v) => !v)}
+          className={`${ctrlBtn} pointer-events-auto ${loop ? 'text-white bg-white/15' : ''}`}
+          title={loop ? 'Loop: on' : 'Loop: off'}
+          aria-label="Toggle loop"
+        >
+          <Repeat className="w-4 h-4" />
+        </button>
+        <button
+          onClick={() => setMuted((v) => !v)}
+          className={`${ctrlBtn} pointer-events-auto`}
+          title={muted ? 'Unmute' : 'Mute'}
+          aria-label="Toggle mute"
+        >
+          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              className={`${ctrlBtn} pointer-events-auto gap-1 px-2 w-auto`}
+              title="Playback speed"
+              aria-label="Playback speed"
+            >
+              <Gauge className="w-4 h-4" />
+              <span className="text-xs">{speed}×</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-28 bg-card border-border/50">
+            {speeds.map((s) => (
+              <DropdownMenuItem
+                key={s}
+                className="flex items-center justify-between cursor-pointer py-1.5"
+                onClick={() => setSpeed(s)}
+              >
+                <span className="text-sm">{s}×</span>
+                {speed === s && <span className={`text-xs ${accentText}`}>●</span>}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </>
+  );
+}
+

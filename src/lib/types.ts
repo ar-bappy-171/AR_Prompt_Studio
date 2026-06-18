@@ -52,6 +52,8 @@ export interface Category {
 
 export type ColorLabel = 'none' | 'red' | 'green' | 'yellow' | 'blue' | 'purple';
 
+export type ThumbnailType = 'auto' | 'image' | 'video';
+
 export interface Prompt {
   id: string;
   serialNumber: number;
@@ -63,6 +65,9 @@ export interface Prompt {
   category: string;
   isFavorite: boolean;
   colorLabel: ColorLabel;
+  isHidden: boolean;
+  thumbnailType: ThumbnailType;
+  thumbnailMediaId: string | null;
   categoryId: string | null;
   categoryRef: CategoryRef | null;
   referenceImages: ReferenceImage[];
@@ -83,6 +88,9 @@ export interface CreatePromptData {
   serialNumber?: number;
   isFavorite?: boolean;
   colorLabel?: ColorLabel;
+  isHidden?: boolean;
+  thumbnailType?: ThumbnailType;
+  thumbnailMediaId?: string | null;
   tags?: string[];
 }
 
@@ -95,6 +103,8 @@ export type SortOption =
   | 'most-refs'
   | 'recently-updated'
   | 'favorites';
+
+export type ViewMode = 'grid' | 'list';
 
 export type ThemeOption = 'dark' | 'light';
 

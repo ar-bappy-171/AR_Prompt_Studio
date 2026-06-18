@@ -242,3 +242,32 @@ Stage Summary:
 - iOS users get "Share → Add to Home Screen" hint; Chrome/Edge/Android users get native install prompt
 - Dismiss is remembered 14 days; prompt suppressed once running standalone or already installed
 - All lint clean, dev server healthy, no runtime errors
+
+---
+Task ID: features-2
+Agent: main (Z.ai Code)
+Task: Implement 6 features (#13 negative-prompt suggest, #15 smart thumbnail with manual override, #16 video player controls, #17 grid/list view, #18 image lightbox, #22 unsaved-changes confirm) + new "Hide from All Prompts" feature
+
+Work Log:
+- Schema: added isHidden (bool, default false), thumbnailType (auto|image|video, default auto), thumbnailMediaId (nullable) to Prompt; ran prisma db push + generate
+- Types: extended Prompt + CreatePromptData with new fields; added ViewMode + ThumbnailType types
+- Store: added viewMode/showHidden state + setters; added setHidden + setThumbnail actions; fetchPrompts now sends categoryId + showHidden params; setCategoryFilter + setShowHidden trigger re-fetch; updatePrompt re-fetches when isHidden/categoryId change; setHidden re-fetches
+- Backend GET /api/prompts: hidden prompts excluded from "All" view unless showHidden=true; hidden prompts ARE shown when a specific categoryId is selected (they live in their category)
+- Backend POST/PUT /api/prompts: accept isHidden, thumbnailType, thumbnailMediaId
+- Backend import-export: round-trip isHidden/thumbnailType/thumbnailMediaId (version bumped to 1.3)
+- New API /api/prompts/suggest-negative: uses z-ai LLM to generate 8-14 comma-separated negative terms tailored to prompt+style+category; returns fallback list on error
+- New lib/thumbnail.ts: resolveThumbnail() helper implementing the #15 spec — auto = video-first (autoplay direct files, poster for YouTube/Vimeo) else image else placeholder; respects thumbnailType override + thumbnailMediaId pin
+- PromptCard rewrite: renders resolved thumbnail (image, autoplaying muted loop video, or YouTube poster); grid + list layouts driven by store viewMode; Hidden badge; thumbnail-source picker dropdown (video/image/auto); hide toggle in color-label menu; onImageZoom prop for lightbox
+- VideoPlayerModal rewrite: split into outer + keyed DirectVideoPlayer inner; loop/mute/speed controls (0.5x-2x) for direct videos; defaults loop=on muted=on; YouTube/Vimeo keep native iframe controls
+- ImageLightbox: full-screen viewer with zoom (0.5x-4x via +/-/0 keys), prev/next (arrow keys), Esc to close; keyed inner component resets state per open
+- PromptDialog rewrite: form-state object pattern; "Suggest negative" button calls LLM API and merges/dedupes results; Hide toggle (Switch component) with explanatory copy; unsaved-changes detection via JSON.stringify diff + AlertDialog confirm on cancel/outside-click/escape; "Unsaved changes" badge in title
+- PromptDetail: reference images now clickable to open lightbox; thumbnail-source picker + hide toggle added to "more" menu; "Hidden" indicator in metadata
+- page.tsx: grid/list view toggle (desktop segmented control + mobile icon button); show-hidden toggle (only in All view); amber notice banner when showHidden active; ImageLightbox instance; passes onImageZoom to PromptCard
+- Agent Browser verified end-to-end on desktop + mobile (iPhone 14): Suggest negative works (LLM returns terms, merged into field); unsaved-changes confirm appears on Cancel with edits; Hide toggle: prompt disappears from All Prompts (count 0, empty state), appears in Cinematic category with Hidden badge, Show-hidden toggle reveals it in All view; grid<->list toggle switches layout classes; video player shows loop/mute/speed controls with correct defaults (loop=true, muted=true, rate=1, playing)
+- Lint clean; dev server healthy; no console/runtime errors
+
+Stage Summary:
+- 6 requested features + 1 new feature all implemented and browser-verified
+- PWA/data integrity maintained (import/export preserves new fields, version 1.3)
+- All new state is server-side filtered (hidden prompts) so refresh keeps consistent view
+- Thumbnail logic exactly matches user spec: video uploaded -> video thumbnail + autoplay; image uploaded -> image thumbnail; manual override available on card + detail sheet

@@ -18,6 +18,9 @@ model Prompt {
   category        String            @default("general")
   isFavorite      Boolean           @default(false)
   colorLabel      String            @default("none") // none, red, green, yellow, blue, purple
+  isHidden        Boolean           @default(false) // hidden from "All Prompts" but visible in its own category
+  thumbnailType   String            @default("auto") // auto, image, video
+  thumbnailMediaId String?
   categoryId      String?
   categoryRef     Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   referenceImages ReferenceImage[]

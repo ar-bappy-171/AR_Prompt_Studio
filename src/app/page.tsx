@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Film, Plus, Download, Upload, Moon, Sun, Search } from 'lucide-react';
+import { Film, Plus, Download, Upload, Moon, Sun, Search, LayoutGrid, List, EyeOff, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,6 +15,13 @@ import { SortDropdown } from '@/components/sort-dropdown';
 import { VideoPlayerModal } from '@/components/video-player-modal';
 import { MobileBottomBar } from '@/components/mobile-bottom-bar';
 import { EmptyState } from '@/components/empty-state';
+import { ImageLightbox } from '@/components/image-lightbox';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { usePromptStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme-provider';
 import type { Prompt } from '@/lib/types';
@@ -36,11 +43,20 @@ export default function Home() {
     setGenerateDialogOpen,
     exportData,
     importData,
+    viewMode,
+    setViewMode,
+    showHidden,
+    setShowHidden,
   } = usePromptStore();
 
   const { theme, toggleTheme } = useTheme();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<{ open: boolean; images: Array<{ url: string; fileName: string }>; start: number }>({
+    open: false,
+    images: [],
+    start: 0,
+  });
 
   useEffect(() => {
     fetchPrompts();
@@ -50,7 +66,8 @@ export default function Home() {
   const filteredPrompts = useMemo(() => {
     let result = prompts;
 
-    // Category filter (by categoryId or fallback to category string)
+    // Category filter is now handled server-side, but keep client-side safety net
+    // (by categoryId or fallback to category string) for edge cases.
     if (categoryFilter !== 'all') {
       result = result.filter(
         (p) => p.categoryId === categoryFilter || p.categoryRef?.id === categoryFilter
@@ -84,6 +101,10 @@ export default function Home() {
     setSelectedPrompt(prompt);
     setGenerateDialogOpen(true);
   };
+
+  const handleImageZoom = useCallback((images: Array<{ url: string; fileName: string }>, start: number) => {
+    setLightbox({ open: true, images, start });
+  }, []);
 
   const handleExport = useCallback(async () => {
     try {
@@ -132,6 +153,62 @@ export default function Home() {
       : 'bg-blue-600 hover:bg-blue-500 text-white';
   const accentText = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
 
+  // Grid classes depend on view mode (#17)
+  const gridClass =
+    viewMode === 'list'
+      ? 'grid grid-cols-1 gap-3'
+      : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4';
+
+  // Reusable view-mode + show-hidden controls (desktop)
+  const renderViewControls = () => (
+    <TooltipProvider delayDuration={300}>
+      <div className="flex items-center gap-0.5 rounded-md border border-border/50 bg-secondary/30 p-0.5">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setViewMode('grid')}
+              className={`w-8 h-8 ${viewMode === 'grid' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Grid view</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setViewMode('list')}
+              className={`w-8 h-8 ${viewMode === 'list' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
+            >
+              <List className="w-4 h-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>List view</TooltipContent>
+        </Tooltip>
+      </div>
+      {/* Show-hidden toggle (only meaningful in All view) */}
+      {categoryFilter === 'all' && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setShowHidden(!showHidden)}
+              className={`w-9 h-9 ${showHidden ? accentText : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              {showHidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{showHidden ? 'Showing hidden prompts' : 'Show hidden prompts'}</TooltipContent>
+        </Tooltip>
+      )}
+    </TooltipProvider>
+  );
+
   return (
     <div className="min-h-screen flex flex-col bg-background">
       {/* Header (desktop: full bar; mobile: simplified) */}
@@ -175,6 +252,9 @@ export default function Home() {
 
             {/* Sort icon */}
             <SortDropdown />
+
+            {/* View mode + show-hidden (#17 + new feature) */}
+            {renderViewControls()}
 
             {/* Export */}
             <Button
@@ -237,6 +317,16 @@ export default function Home() {
             >
               <Search className="w-4 h-4" />
             </Button>
+            {/* Mobile view-mode toggle */}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
+              className="w-9 h-9 text-muted-foreground hover:text-foreground"
+              title={viewMode === 'grid' ? 'List view' : 'Grid view'}
+            >
+              {viewMode === 'grid' ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
+            </Button>
             <Button
               variant="ghost"
               size="icon"
@@ -267,11 +357,22 @@ export default function Home() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="h-9 bg-secondary/50 border-border/50"
                 />
-                {/* Mobile sort + export/import inline (category is now in header) */}
+                {/* Mobile sort + view + show-hidden + export/import inline */}
                 <div className="flex items-center gap-2 mt-2">
                   <div className="flex-1 flex items-center justify-center">
                     <SortDropdown />
                   </div>
+                  {categoryFilter === 'all' && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setShowHidden(!showHidden)}
+                      className={`w-9 h-9 shrink-0 ${showHidden ? accentText : 'text-muted-foreground hover:text-foreground'}`}
+                      title={showHidden ? 'Hide hidden prompts' : 'Show hidden prompts'}
+                    >
+                      {showHidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon"
@@ -307,8 +408,15 @@ export default function Home() {
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto pb-20 md:pb-0">
         <div className="p-4 sm:p-6 lg:p-8">
+          {/* Hidden-prompts notice */}
+          {showHidden && categoryFilter === 'all' && (
+            <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs">
+              <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              Showing hidden prompts in the All Prompts view.
+            </div>
+          )}
           {isLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className={gridClass}>
               {Array.from({ length: 8 }).map((_, i) => (
                 <div
                   key={i}
@@ -326,7 +434,7 @@ export default function Home() {
           ) : filteredPrompts.length === 0 ? (
             <EmptyState onCreateClick={() => setCreateDialogOpen(true)} />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className={gridClass}>
               <AnimatePresence mode="popLayout">
                 {filteredPrompts.map((prompt) => (
                   <PromptCard
@@ -335,6 +443,7 @@ export default function Home() {
                     onEdit={handleEdit}
                     onSelect={handleSelect}
                     onGenerate={handleGenerate}
+                    onImageZoom={handleImageZoom}
                   />
                 ))}
               </AnimatePresence>
@@ -356,6 +465,14 @@ export default function Home() {
       <MobileBottomBar
         onNewPrompt={() => setCreateDialogOpen(true)}
         onToggleSearch={() => setMobileSearchOpen((v) => !v)}
+      />
+
+      {/* Image lightbox (#18) */}
+      <ImageLightbox
+        images={lightbox.images}
+        open={lightbox.open}
+        startIndex={lightbox.start}
+        onClose={() => setLightbox((l) => ({ ...l, open: false }))}
       />
 
       {/* Dialogs & Sheets */}

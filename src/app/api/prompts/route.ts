@@ -6,23 +6,31 @@ import { db } from '@/lib/db';
 //   sort: newest | oldest | title-asc | title-desc | serial | most-refs | recently-updated (default)
 //   favorite: 'true' to filter only favorite prompts
 //   categoryId: filter by category id
+//   showHidden: 'true' to include hidden prompts in the "All" view (default: excluded)
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const sort = searchParams.get('sort') || 'recently-updated';
     const favorite = searchParams.get('favorite');
     const categoryId = searchParams.get('categoryId');
+    const showHidden = searchParams.get('showHidden') === 'true';
 
     // Build where clause for filters
+    // Hidden prompt rule: hidden prompts are excluded from the "All" view unless showHidden=true.
+    // When a specific categoryId is selected, hidden prompts ARE shown (they live in their category).
     const where: {
       isFavorite?: boolean;
       categoryId?: string;
+      isHidden?: boolean;
     } = {};
     if (favorite === 'true') {
       where.isFavorite = true;
     }
     if (categoryId) {
       where.categoryId = categoryId;
+    } else if (!showHidden) {
+      // "All" view — hide hidden prompts unless explicitly requested
+      where.isHidden = false;
     }
 
     let orderBy: Record<string, string> = {};
@@ -110,6 +118,9 @@ export async function POST(request: Request) {
       tags,
       isFavorite,
       colorLabel,
+      isHidden,
+      thumbnailType,
+      thumbnailMediaId,
       categoryId,
     } = body;
 
@@ -179,6 +190,9 @@ export async function POST(request: Request) {
         status: 'draft',
         isFavorite: typeof isFavorite === 'boolean' ? isFavorite : false,
         colorLabel: typeof colorLabel === 'string' ? colorLabel : 'none',
+        isHidden: typeof isHidden === 'boolean' ? isHidden : false,
+        thumbnailType: typeof thumbnailType === 'string' ? thumbnailType : 'auto',
+        thumbnailMediaId: typeof thumbnailMediaId === 'string' ? thumbnailMediaId : null,
         ...(categoryConnectId
           ? { categoryRef: { connect: { id: categoryConnectId } } }
           : {}),

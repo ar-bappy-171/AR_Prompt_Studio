@@ -50,6 +50,9 @@ export async function GET() {
       status: prompt.status,
       isFavorite: prompt.isFavorite,
       colorLabel: prompt.colorLabel,
+      isHidden: prompt.isHidden,
+      thumbnailType: prompt.thumbnailType,
+      thumbnailMediaId: prompt.thumbnailMediaId,
       tags: prompt.tags.map((pt) => pt.tag.name),
       referenceImages: prompt.referenceImages.map((img) => ({
         url: img.url,
@@ -78,7 +81,7 @@ export async function GET() {
     }));
 
     const exportData = {
-      version: '1.2',
+      version: '1.3',
       exportedAt: new Date().toISOString(),
       categories: exportedCategories,
       prompts: exportedPrompts,
@@ -246,6 +249,14 @@ export async function POST(request: Request) {
         typeof promptData.isFavorite === 'boolean' ? promptData.isFavorite : false;
       const colorLabel =
         typeof promptData.colorLabel === 'string' ? promptData.colorLabel : 'none';
+      const isHidden =
+        typeof promptData.isHidden === 'boolean' ? promptData.isHidden : false;
+      const thumbnailType =
+        typeof promptData.thumbnailType === 'string' ? promptData.thumbnailType : 'auto';
+      const thumbnailMediaId =
+        typeof promptData.thumbnailMediaId === 'string' && promptData.thumbnailMediaId
+          ? promptData.thumbnailMediaId
+          : null;
 
       // Create the prompt
       const prompt = await db.prompt.create({
@@ -259,6 +270,9 @@ export async function POST(request: Request) {
           status: promptData.status || 'draft',
           isFavorite,
           colorLabel,
+          isHidden,
+          thumbnailType,
+          thumbnailMediaId,
           ...(categoryId
             ? { categoryRef: { connect: { id: categoryId } } }
             : {}),

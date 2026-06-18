@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import {
   Camera,
   Film,
@@ -14,6 +15,8 @@ import {
   Sparkles,
   MoreHorizontal,
   Youtube,
+  EyeOff,
+  Check,
 } from 'lucide-react';
 import {
   Sheet,
@@ -48,8 +51,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { usePromptStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme-provider';
-import type { Prompt, ColorLabel, VideoPlatform } from '@/lib/types';
+import type { Prompt, ColorLabel, VideoPlatform, ThumbnailType } from '@/lib/types';
 import { resolveVideoThumbnail } from '@/lib/video-platform';
+import { ImageLightbox } from '@/components/image-lightbox';
 import { toast } from 'sonner';
 
 function formatSerialNumber(num: number): string {
@@ -86,9 +90,14 @@ export function PromptDetail() {
     fetchPrompts,
     toggleFavorite,
     setColorLabel,
+    setHidden,
+    setThumbnail,
     setPlayingVideo,
   } = usePromptStore();
   const { theme } = useTheme();
+
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxStart, setLightboxStart] = useState(0);
 
   if (!selectedPrompt) return null;
 
@@ -145,6 +154,21 @@ export function PromptDetail() {
     platform: VideoPlatform = 'direct'
   ) => {
     setPlayingVideo({ url, fileName, kind, platform });
+  };
+
+  const openLightbox = (start: number) => {
+    setLightboxStart(start);
+    setLightboxOpen(true);
+  };
+
+  const setThumbType = (type: ThumbnailType) => {
+    let mediaId: string | null = null;
+    if (type === 'video' && selectedPrompt.referenceVideos?.length) {
+      mediaId = selectedPrompt.referenceVideos[0].id;
+    } else if (type === 'image' && selectedPrompt.referenceImages?.length) {
+      mediaId = selectedPrompt.referenceImages[0].id;
+    }
+    setThumbnail(selectedPrompt, type, mediaId);
   };
 
   return (
@@ -206,7 +230,7 @@ export function PromptDetail() {
                     <MoreHorizontal className="w-3.5 h-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44 bg-card border-border/50">
+                <DropdownMenuContent align="end" className="w-48 bg-card border-border/50">
                   <DropdownMenuLabel className="text-xs text-muted-foreground">Color Label</DropdownMenuLabel>
                   {COLOR_OPTIONS.map((opt) => (
                     <DropdownMenuItem
@@ -221,6 +245,42 @@ export function PromptDetail() {
                       )}
                     </DropdownMenuItem>
                   ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Thumbnail source</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    className="flex items-center gap-2 cursor-pointer py-1.5"
+                    disabled={(selectedPrompt.referenceVideos?.length || 0) === 0}
+                    onClick={() => setThumbType('video')}
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    <span className="text-sm flex-1">Reference video</span>
+                    {selectedPrompt.thumbnailType === 'video' && <Check className={`w-3 h-3 ${accentText}`} />}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="flex items-center gap-2 cursor-pointer py-1.5"
+                    disabled={(selectedPrompt.referenceImages?.length || 0) === 0}
+                    onClick={() => setThumbType('image')}
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span className="text-sm flex-1">Reference image</span>
+                    {selectedPrompt.thumbnailType === 'image' && <Check className={`w-3 h-3 ${accentText}`} />}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="flex items-center gap-2 cursor-pointer py-1.5"
+                    onClick={() => setThumbnail(selectedPrompt, 'auto', null)}
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span className="text-sm flex-1">Auto</span>
+                    {selectedPrompt.thumbnailType === 'auto' && <Check className={`w-3 h-3 ${accentText}`} />}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="flex items-center gap-2 cursor-pointer py-1.5"
+                    onClick={() => setHidden(selectedPrompt, !selectedPrompt.isHidden)}
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span className="text-sm">{selectedPrompt.isHidden ? 'Unhide from All' : 'Hide from All Prompts'}</span>
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
@@ -307,20 +367,39 @@ export function PromptDetail() {
               </h4>
               {selectedPrompt.referenceImages && selectedPrompt.referenceImages.length > 0 ? (
                 <div className="grid grid-cols-2 gap-2">
-                  {selectedPrompt.referenceImages.map((img) => (
-                    <div key={img.id} className="rounded-lg overflow-hidden border border-border/50 bg-secondary/20">
-                      <div className="aspect-square relative">
-                        <img
-                          src={img.url}
-                          alt={img.fileName}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="p-1.5">
-                        <p className="text-[10px] text-muted-foreground truncate">{img.fileName}</p>
-                      </div>
-                    </div>
-                  ))}
+                  {selectedPrompt.referenceImages.map((img, idx) => {
+                    const isThumb = selectedPrompt.thumbnailMediaId === img.id ||
+                      (!selectedPrompt.thumbnailMediaId && selectedPrompt.thumbnailType === 'image' && idx === 0);
+                    return (
+                      <button
+                        key={img.id}
+                        onClick={() => openLightbox(idx)}
+                        className="relative rounded-lg overflow-hidden border border-border/50 bg-secondary/20 hover:border-border transition-colors text-left group/img"
+                        title="Click to zoom"
+                      >
+                        <div className="aspect-square relative">
+                          <img
+                            src={img.url}
+                            alt={img.fileName}
+                            className="w-full h-full object-cover transition-transform group-hover/img:scale-105"
+                          />
+                          {/* Thumbnail badge */}
+                          {isThumb && (
+                            <span className={`absolute top-1 left-1 text-[9px] px-1.5 py-0.5 rounded ${theme === 'dark' ? 'bg-emerald-500/80' : 'bg-blue-500/80'} text-white`}>
+                              Thumbnail
+                            </span>
+                          )}
+                          {/* Zoom affordance */}
+                          <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity">
+                            <ImageIcon className="w-5 h-5 text-white" />
+                          </div>
+                        </div>
+                        <div className="p-1.5">
+                          <p className="text-[10px] text-muted-foreground truncate">{img.fileName}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center py-6 rounded-lg border border-dashed border-border/50 bg-secondary/20">
@@ -461,10 +540,24 @@ export function PromptDetail() {
               <p>Serial: {formatSerialNumber(selectedPrompt.serialNumber)}</p>
               <p>Created: {new Date(selectedPrompt.createdAt).toLocaleDateString()}</p>
               <p>Updated: {new Date(selectedPrompt.updatedAt).toLocaleDateString()}</p>
+              {selectedPrompt.isHidden && (
+                <p className="flex items-center gap-1 text-amber-500">
+                  <EyeOff className="w-3 h-3" />
+                  Hidden from All Prompts (visible only in its category)
+                </p>
+              )}
             </div>
           </div>
         </ScrollArea>
       </SheetContent>
+
+      {/* Image lightbox (#18) */}
+      <ImageLightbox
+        images={(selectedPrompt.referenceImages ?? []).map((im) => ({ url: im.url, fileName: im.fileName }))}
+        open={lightboxOpen}
+        startIndex={lightboxStart}
+        onClose={() => setLightboxOpen(false)}
+      />
     </Sheet>
   );
 }
