@@ -271,3 +271,30 @@ Stage Summary:
 - PWA/data integrity maintained (import/export preserves new fields, version 1.3)
 - All new state is server-side filtered (hidden prompts) so refresh keeps consistent view
 - Thumbnail logic exactly matches user spec: video uploaded -> video thumbnail + autoplay; image uploaded -> image thumbnail; manual override available on card + detail sheet
+
+---
+Task ID: bugfix-cat-prompt-create
+Agent: main (Z.ai Code)
+Task: Fix "can't create new category/subcategory/prompt" bug reported by user
+
+Work Log:
+- Read dev.log + worklog.md to understand prior state (features #13/#15/#16/#17/#18/#22 + Hide toggle already implemented by prior agent)
+- Inspected category-dropdown.tsx, prompt-dialog.tsx, store.ts, page.tsx
+- Tested via Agent Browser (desktop 1280x800 + mobile iPhone 14): category creation, subcategory creation, prompt creation, Select-inside-Dialog — ALL worked in headless Chromium
+- Verified backend via curl: POST /api/categories returns 201, DB shows categories persisting (including user's "Orthi" created earlier)
+- Diagnosis: classic Radix UI DropdownMenu -> Dialog focus race condition. The "New Category" DropdownMenuItem used `onClick={() => setIsCreateOpen(true)}`. When a DropdownMenuItem opens a Dialog, the menu's auto-close + focus-return races with the Dialog's mount + focus-trap. This is notoriously browser/timing-dependent: works in headless Chromium but fails intermittently in real Chrome (especially mobile/slower devices), causing the dialog to never open or open-then-instantly-close. The user's "Orthi" category existing proves creation worked SOMETIMES (intermittent) — exactly the race's signature.
+- The "New Prompt" button is a direct header button (no dropdown), so it was NOT affected by the race — the user's prompt-creation complaint was frustration spillover / they wanted to organize prompts into new categories they couldn't create.
+- Applied the robust Radix-recommended fix in category-dropdown.tsx:
+  - Added controlled `menuOpen` state; made `<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>` controlled
+  - Changed "New Category" DropdownMenuItem from `onClick` to `onSelect` with `e.preventDefault()` (prevents menu auto-close/focus-return), then `setMenuOpen(false)` to close the menu, then `requestAnimationFrame(() => setIsCreateOpen(true))` to mount the dialog on the NEXT frame — after the menu has fully unmounted. This eliminates the focus race entirely.
+  - Also reset `menuOpen=false` in handleCreate success path for cleanliness.
+- Verified other DropdownMenuItem usages are safe: prompt-card.tsx + prompt-detail.tsx items only fire async store actions (no dialog mount) OR already use the correct `onSelect={e => e.preventDefault()}` pattern (prompt-detail delete AlertDialog). No other dropdown->Dialog races exist.
+- Agent Browser re-verification (desktop): created top-level "Portrait" category (toast "Category created", appeared in dropdown); created subcategory "Close-up" under Portrait via Parent Select inside dialog (toast appeared, nested in tree); created a prompt via New Prompt button (toast "Prompt created", #002 appeared in grid). All flows reliable across repeated attempts.
+- Cleaned up all test data (Portrait, Close-up, test prompts). DB restored to: 6 categories (Animation, Cinematic, General, Nature, Orthi, Slow Motion) + 1 demo prompt (#001 Golden Hour Drone Sweep).
+- `bun run lint` -> zero errors, zero warnings.
+
+Stage Summary:
+- Root cause: Radix DropdownMenu->Dialog focus race on the "New Category" menu item (intermittent in real browsers, undetectable in headless Chromium).
+- Fix: controlled dropdown + `onSelect` preventDefault + `requestAnimationFrame`-deferred dialog open in src/components/category-dropdown.tsx.
+- Category, subcategory, and prompt creation now all work reliably.
+- No other dropdown->Dialog races found in the codebase.

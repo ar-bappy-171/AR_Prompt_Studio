@@ -65,6 +65,7 @@ export function CategoryDropdown({ variant = 'default' }: CategoryDropdownProps)
   const { theme } = useTheme();
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newIcon, setNewIcon] = useState('📂');
   const [newParentId, setNewParentId] = useState<string>('none');
@@ -119,6 +120,7 @@ export function CategoryDropdown({ variant = 'default' }: CategoryDropdownProps)
       setNewIcon('📂');
       setNewParentId('none');
       setIsCreateOpen(false);
+      setMenuOpen(false);
     } else {
       toast.error('Failed to create category (name may already exist)');
     }
@@ -193,7 +195,7 @@ export function CategoryDropdown({ variant = 'default' }: CategoryDropdownProps)
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           {variant === 'compact' ? (
             <button
@@ -249,7 +251,17 @@ export function CategoryDropdown({ variant = 'default' }: CategoryDropdownProps)
           <DropdownMenuSeparator />
           <DropdownMenuItem
             className="flex items-center gap-2 cursor-pointer py-1.5"
-            onClick={() => setIsCreateOpen(true)}
+            onSelect={(e) => {
+              // Prevent the menu's default auto-close so its focus-return /
+              // unmount can't race with the Dialog's mount + focus-trap
+              // (a known Radix issue that intermittently prevents the dialog
+              // from opening in real browsers).
+              e.preventDefault();
+              setMenuOpen(false);
+              // Defer the dialog open to the next frame so the menu has
+              // fully unmounted before the dialog mounts.
+              requestAnimationFrame(() => setIsCreateOpen(true));
+            }}
           >
             <Plus className={`w-3.5 h-3.5 ${accentText}`} />
             <span className="text-sm">New Category</span>
