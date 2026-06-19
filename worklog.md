@@ -298,3 +298,26 @@ Stage Summary:
 - Fix: controlled dropdown + `onSelect` preventDefault + `requestAnimationFrame`-deferred dialog open in src/components/category-dropdown.tsx.
 - Category, subcategory, and prompt creation now all work reliably.
 - No other dropdown->Dialog races found in the codebase.
+
+---
+Task ID: vercel-db-fix
+Agent: main (Z.ai Code)
+Task: Fix "category create fails on Vercel" — SQLite is read-only on serverless
+
+Work Log:
+- Diagnosed: project uses provider="sqlite" with a local file (db/custom.db). On Vercel's serverless platform the filesystem is READ-ONLY, so INSERT (create category/prompt) silently fails. Also no postinstall:prisma generate, and .env (with DATABASE_URL) is gitignored so Vercel had no DB config at all.
+- Installed @prisma/adapter-libsql@7.8.0 + @libsql/client@0.17.4 (Turso driver adapter for Prisma).
+- Rewrote src/lib/db.ts: detects DATABASE_URL scheme. If "libsql://" → uses PrismaLibSql adapter (Turso, works on Vercel). Otherwise → plain PrismaClient with file SQLite (local dev unchanged). Reduced query logging in production to ['error'].
+- Note: export is `PrismaLibSql` (lowercase q), NOT `PrismaLibSQL` — fixed import after initial Turbopack "export doesn't exist" error.
+- package.json: added "postinstall": "prisma generate || true" (critical for Vercel build to have the Prisma client). Simplified "build" to just "next build" (removed cp-to-standalone commands that were for the sandbox's self-hosted server, not needed on Vercel and could break the build).
+- .gitignore: added `!.env.example` exception so the template is committed.
+- Created .env.example documenting both local (file: SQLite) and production (libsql:// Turso) configs.
+- Verified locally: dev server starts clean, GET /api/categories 200, POST /api/categories 201 (category created), DELETE works. Lint zero errors. Local file-based DB flow untouched.
+- No Prisma schema change needed — Turso is SQLite-compatible, provider stays "sqlite".
+
+Stage Summary:
+- Root cause of Vercel failure: SQLite file writes are impossible on Vercel's read-only serverless filesystem.
+- Fix: conditional Turso (libSQL) driver adapter in src/lib/db.ts. Same schema, local dev unchanged, production uses hosted DB.
+- package.json now has postinstall:prisma generate (Vercel build requirement).
+- User must: create a free Turso DB, set DATABASE_URL + DATABASE_AUTH_TOKEN on Vercel, run `bun run db:push` once against Turso. Step-by-step guide provided in chat.
+- Known remaining Vercel limitation (pre-existing, out of scope): local file uploads to storage/ are also read-only on Vercel — URL-based references (YouTube/Vimeo/.mp4/image URLs) work; local file upload needs Vercel Blob (future work).
