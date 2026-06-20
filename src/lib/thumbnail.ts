@@ -41,6 +41,7 @@ export function resolveThumbnail(prompt: Prompt): ResolvedThumbnail {
     const platform = (v.platform as VideoPlatform) || 'direct';
     // Only direct/local video files can autoplay silently as a thumbnail.
     // YouTube/Vimeo are rendered as a poster image (with a play affordance).
+    // 'link' (arbitrary web page) can't autoplay — show a placeholder with a play button.
     const autoplay = platform === 'direct';
     const poster = platform === 'youtube' ? resolveVideoThumbnail(v.url, platform) : null;
     return { kind: 'video', url: v.url, platform, mediaId: v.id, autoplay, poster };

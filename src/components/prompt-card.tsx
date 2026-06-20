@@ -15,6 +15,7 @@ import {
   EyeOff,
   ImageIcon,
   Check,
+  Globe,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -128,7 +129,7 @@ export function PromptCard({ prompt, onEdit, onSelect, onGenerate, onImageZoom }
         url: refVid.url,
         fileName: refVid.fileName,
         kind: 'reference',
-        platform: (refVid.platform as 'direct' | 'youtube' | 'vimeo') || 'direct',
+        platform: (refVid.platform as 'direct' | 'youtube' | 'vimeo' | 'link') || 'direct',
       });
     } else if (genVid) {
       setPlayingVideo({ url: genVid.url, fileName: genVid.fileName, kind: 'generated', platform: 'direct' });
@@ -217,6 +218,20 @@ export function PromptCard({ prompt, onEdit, onSelect, onGenerate, onImageZoom }
             onClick={(e) => { e.stopPropagation(); handlePlay(e); }}
             loading="lazy"
           />
+        ) : thumbnail.kind === 'video' && thumbnail.platform === 'link' ? (
+          // Arbitrary web-page reference: show a Globe placeholder with a play affordance
+          <div
+            className={`w-full h-full bg-gradient-to-br ${accentBg} to-secondary flex flex-col items-center justify-center gap-1 cursor-pointer`}
+            onClick={(e) => { e.stopPropagation(); handlePlay(e); }}
+          >
+            <Globe className={`w-8 h-8 ${accentIcon}`} />
+            <span className="text-[10px] text-muted-foreground px-2 text-center truncate max-w-full">
+              {(() => {
+                try { return new URL(thumbnail.url || '').hostname.replace(/^www\./, ''); }
+                catch { return 'Web link'; }
+              })()}
+            </span>
+          </div>
         ) : (
           <div className={`w-full h-full bg-gradient-to-br ${accentBg} to-secondary flex items-center justify-center`}>
             <Film className={`w-8 h-8 ${accentIcon}`} />

@@ -17,6 +17,8 @@ import {
   Youtube,
   EyeOff,
   Check,
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
 import {
   Sheet,
@@ -382,7 +384,29 @@ export function PromptDetail() {
                             src={img.url}
                             alt={img.fileName}
                             className="w-full h-full object-cover transition-transform group-hover/img:scale-105"
+                            onError={(e) => {
+                              const el = e.currentTarget;
+                              el.style.display = 'none';
+                              const fb = el.nextElementSibling as HTMLElement | null;
+                              if (fb) fb.style.display = 'flex';
+                            }}
                           />
+                          <div
+                            style={{ display: 'none' }}
+                            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-secondary text-muted-foreground p-2"
+                          >
+                            <Globe className="w-5 h-5" />
+                            <span className="text-[9px] truncate w-full text-center">{img.fileName}</span>
+                            <a
+                              href={img.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[9px] underline text-blue-500 flex items-center gap-0.5"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              Open <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          </div>
                           {/* Thumbnail badge */}
                           {isThumb && (
                             <span className={`absolute top-1 left-1 text-[9px] px-1.5 py-0.5 rounded ${theme === 'dark' ? 'bg-emerald-500/80' : 'bg-blue-500/80'} text-white`}>
@@ -421,7 +445,7 @@ export function PromptDetail() {
                   {selectedPrompt.referenceVideos.map((vid) => {
                     const vidPlatform = (vid.platform as VideoPlatform) || 'direct';
                     const thumb = resolveVideoThumbnail(vid.url, vidPlatform);
-                    const PlatformIcon = vidPlatform === 'youtube' ? Youtube : vidPlatform === 'vimeo' ? Video : Film;
+                    const PlatformIcon = vidPlatform === 'youtube' ? Youtube : vidPlatform === 'vimeo' ? Video : vidPlatform === 'link' ? Globe : Film;
                     return (
                       <button
                         key={vid.id}
@@ -442,6 +466,15 @@ export function PromptDetail() {
                               alt={vid.fileName}
                               className="w-full h-full object-cover"
                             />
+                          ) : vidPlatform === 'link' ? (
+                            <div className={`w-full h-full flex flex-col items-center justify-center gap-1 bg-gradient-to-br ${theme === 'dark' ? 'from-amber-500/15 to-secondary' : 'from-amber-500/10 to-secondary'}`}>
+                              <Globe className={`w-7 h-7 ${theme === 'dark' ? 'text-amber-400' : 'text-amber-600'}`} />
+                              <span className="text-[10px] text-muted-foreground px-2 text-center truncate max-w-full">{vid.fileName}</span>
+                              <span className="text-[9px] text-muted-foreground/70 flex items-center gap-1">
+                                <ExternalLink className="w-2.5 h-2.5" />
+                                Click to open
+                              </span>
+                            </div>
                           ) : (
                             <div className={`w-full h-full flex items-center justify-center bg-gradient-to-br ${theme === 'dark' ? 'from-emerald-500/20 to-teal-500/20' : 'from-blue-500/20 to-blue-400/20'}`}>
                               <PlatformIcon className={`w-8 h-8 ${accentText}`} />
@@ -456,14 +489,16 @@ export function PromptDetail() {
                           {vidPlatform !== 'direct' && (
                             <span className="absolute top-1.5 left-1.5 flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-black/60 text-white backdrop-blur-sm">
                               <PlatformIcon className="w-2.5 h-2.5" />
-                              {vidPlatform === 'youtube' ? 'YouTube' : 'Vimeo'}
+                              {vidPlatform === 'youtube' ? 'YouTube' : vidPlatform === 'vimeo' ? 'Vimeo' : 'Web Link'}
                             </span>
                           )}
                         </div>
                         <div className="p-1.5 flex items-center gap-1.5">
                           <PlatformIcon className="w-3 h-3 text-muted-foreground shrink-0" />
                           <p className="text-[10px] text-muted-foreground truncate flex-1">{vid.fileName}</p>
-                          <span className="text-[10px] text-muted-foreground">Click to play</span>
+                          <span className="text-[10px] text-muted-foreground">
+                            {vidPlatform === 'link' ? 'Open' : 'Play'}
+                          </span>
                         </div>
                       </button>
                     );

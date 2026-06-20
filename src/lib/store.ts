@@ -53,6 +53,8 @@ interface PromptStore {
   fetchCategories: () => Promise<void>;
   createPrompt: (data: CreatePromptData) => Promise<Prompt | null>;
   updatePrompt: (id: string, data: Partial<CreatePromptData>) => Promise<Prompt | null>;
+  /** Re-fetch a single prompt by id and update both the list + editingPrompt (used after media uploads) */
+  refreshPrompt: (id: string) => Promise<void>;
   deletePrompt: (id: string) => Promise<boolean>;
   toggleFavorite: (prompt: Prompt) => Promise<void>;
   setColorLabel: (prompt: Prompt, color: ColorLabel) => Promise<void>;
@@ -197,6 +199,25 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
     } catch (error) {
       console.error('Failed to update prompt:', error);
       return null;
+    }
+  },
+
+  refreshPrompt: async (id) => {
+    try {
+      const res = await fetch(`/api/prompts/${id}`);
+      if (!res.ok) return;
+      const prompt = await res.json();
+      get().updatePromptInList(prompt);
+      // If this prompt is currently being edited, update editingPrompt too
+      // so the media-upload component shows the new file immediately.
+      if (get().editingPrompt?.id === id) {
+        set({ editingPrompt: prompt });
+      }
+      if (get().selectedPrompt?.id === id) {
+        set({ selectedPrompt: prompt });
+      }
+    } catch (error) {
+      console.error('Failed to refresh prompt:', error);
     }
   },
 

@@ -321,3 +321,36 @@ Stage Summary:
 - package.json now has postinstall:prisma generate (Vercel build requirement).
 - User must: create a free Turso DB, set DATABASE_URL + DATABASE_AUTH_TOKEN on Vercel, run `bun run db:push` once against Turso. Step-by-step guide provided in chat.
 - Known remaining Vercel limitation (pre-existing, out of scope): local file uploads to storage/ are also read-only on Vercel — URL-based references (YouTube/Vimeo/.mp4/image URLs) work; local file upload needs Vercel Blob (future work).
+
+---
+Task ID: any-url-references
+Agent: main (Z.ai Code)
+Task: (1) Confirm Vercel DB fix is solid for category creation. (2) Make reference media accept ANY URL — not just YouTube/Vimeo/mp4 but any web page link; play inline if possible, otherwise provide "Open original page" button. Save every possible URL.
+
+Work Log:
+- Confirmed Vercel DB fix from previous task (vercel-db-fix) is in place: src/lib/db.ts uses Turso (libSQL) adapter when DATABASE_URL starts with libsql://, falls back to local SQLite file otherwise. package.json has postinstall:prisma generate. .env.example documents both configs.
+- Discovered the /api/upload/image and /api/upload/video routes were MISSING (worklog Task 10 claimed they were created but they were gone). The media-upload component was calling endpoints that 404 — reference media couldn't be added at all.
+- types.ts: added 'link' to VideoPlatform type (now: 'direct' | 'youtube' | 'vimeo' | 'link')
+- video-platform.ts: added classifyVideoUrl() — classifies ANY URL into youtube/vimeo/direct/link based on URL patterns. Updated resolveEmbedUrl() to return the raw URL for 'link' platform (try iframe). Added urlHostname() helper.
+- Created /api/upload/image/route.ts: accepts FormData (promptId, storageType, externalUrl/file). For external: accepts ANY URL (no extension validation). For local: saves to storage/images/ with uuid, catches fs errors (read-only on Vercel → clear error message). Creates ReferenceImage record.
+- Created /api/upload/video/route.ts: accepts FormData (promptId, storageType, externalUrl/file, platform). Auto-classifies URL via classifyVideoUrl(). Canonicalizes YouTube/Vimeo URLs. For non-video/non-YouTube/non-Vimeo URLs → platform 'link'. ALWAYS accepts any URL. Creates ReferenceVideo record.
+- media-upload.tsx: added onAdded callback (parent refetches prompt after upload). Added 'link' platform badge (amber Globe icon). Updated placeholder text to "Paste any video/page link — YouTube, Vimeo, .mp4, or any website...". Added helper text explaining auto-detect accepts any link. For images: accepts any URL, img onError shows fallback with Globe icon + "Open ↗" link.
+- store.ts: added refreshPrompt(id) action — fetches single prompt by id, updates prompt list + editingPrompt + selectedPrompt. Used after media uploads so the UI updates immediately.
+- prompt-dialog.tsx: wired onAdded={() => refreshPrompt(editingPrompt.id)} to both MediaUpload components. Added platform prop to video existingFiles mapping.
+- video-player-modal.tsx: handles 'link' platform — renders iframe with sandbox, plus a prominent "Open original page ↗" button overlay (always visible) so users can escape if the site blocks framing (X-Frame-Options). Added Globe + ExternalLink icons.
+- prompt-detail.tsx: reference videos list now handles 'link' platform — shows amber Globe placeholder card with hostname + "Click to open". Image list now has onError fallback (Globe + Open link) for non-image URLs. Platform badge shows "Web Link" for link type.
+- thumbnail.ts: 'link' platform videos don't autoplay (only direct files do). Falls through to the card's Globe placeholder renderer.
+- prompt-card.tsx: handlePlay now casts platform to include 'link'. Thumbnail renderer has a new branch for 'link' platform — shows Globe icon + hostname with a play affordance (clicking opens the player modal).
+
+Verification (curl + Agent Browser):
+- curl API tests: YouTube URL → platform=youtube ✓; BBC news page → platform=link ✓; direct .mp4 → platform=direct ✓; Vimeo → platform=vimeo ✓; image URL → accepted ✓; non-image URL (github.com) as image → accepted (with UI fallback) ✓
+- Agent Browser: created test prompt, edited it, switched to video URL tab, pasted YouTube/BBC/mp4 URLs → all 3 saved (toast "Video added successfully"), API confirmed 3 reference videos with correct platforms
+- Dev log: zero errors during all interactions
+- Lint: zero errors
+
+Stage Summary:
+- Vercel category creation: SOLVED (Turso adapter in db.ts + postinstall:prisma generate). User must set DATABASE_URL + DATABASE_AUTH_TOKEN on Vercel per the deployment guide.
+- Any-URL references: SOLVED. New 'link' platform type. Any URL is accepted and saved. Known video platforms (YouTube/Vimeo) embed inline. Direct video files play in native player. Arbitrary web pages try iframe embed with an always-visible "Open original page" escape button. Non-image URLs saved as images show a Globe fallback with Open link.
+- Files created: src/app/api/upload/image/route.ts, src/app/api/upload/video/route.ts
+- Files modified: src/lib/types.ts, src/lib/video-platform.ts, src/lib/store.ts, src/lib/thumbnail.ts, src/components/media-upload.tsx, src/components/prompt-dialog.tsx, src/components/video-player-modal.tsx, src/components/prompt-detail.tsx, src/components/prompt-card.tsx
+- Known Vercel limitation: local FILE uploads (not URL) save to storage/ which is read-only on Vercel — returns a clear error suggesting URL-based upload instead. URL-based uploads work on both local and Vercel.

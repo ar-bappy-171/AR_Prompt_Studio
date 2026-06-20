@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Film, Video, Youtube, Repeat, Volume2, VolumeX, Gauge } from 'lucide-react';
+import { X, Film, Video, Youtube, Repeat, Volume2, VolumeX, Gauge, Globe, ExternalLink } from 'lucide-react';
 import { usePromptStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme-provider';
 import { resolveEmbedUrl } from '@/lib/video-platform';
@@ -38,12 +38,12 @@ export function VideoPlayerModal() {
 
   const platform = playingVideo?.platform || 'direct';
   const embedUrl =
-    playingVideo && (platform === 'youtube' || platform === 'vimeo')
+    playingVideo && (platform === 'youtube' || platform === 'vimeo' || platform === 'link')
       ? resolveEmbedUrl(playingVideo.url, platform, true)
       : null;
 
   const PlatformIcon =
-    platform === 'youtube' ? Youtube : platform === 'vimeo' ? Video : Film;
+    platform === 'youtube' ? Youtube : platform === 'vimeo' ? Video : platform === 'link' ? Globe : Film;
 
   return (
     <AnimatePresence>
@@ -87,16 +87,47 @@ export function VideoPlayerModal() {
             {/* Player */}
             <div className="bg-black relative">
               {embedUrl ? (
-                <div className="relative w-full" style={{ paddingBottom: '56.25%' }}>
-                  <iframe
-                    src={embedUrl}
-                    title={playingVideo.fileName}
-                    className="absolute inset-0 w-full h-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    allowFullScreen
-                    referrerPolicy="strict-origin-when-cross-origin"
-                  />
-                </div>
+                platform === 'link' ? (
+                  // Arbitrary web page: try to embed in an iframe, but many sites
+                  // block framing (X-Frame-Options). Always show an "Open original"
+                  // button so the user can view the page in a new tab regardless.
+                  <div className="relative w-full" style={{ paddingBottom: '56.25%' }}>
+                    <iframe
+                      src={embedUrl}
+                      title={playingVideo.fileName}
+                      className="absolute inset-0 w-full h-full bg-white"
+                      sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                      referrerPolicy="no-referrer"
+                    />
+                    {/* If the page doesn't load, this overlay button is the escape hatch */}
+                    <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
+                      <span className="text-[10px] px-2 py-1 rounded bg-black/70 text-white backdrop-blur-sm pointer-events-auto flex items-center gap-1">
+                        <Globe className="w-3 h-3" />
+                        Embedded web page
+                      </span>
+                      <a
+                        href={playingVideo.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="pointer-events-auto flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md bg-white/90 text-black hover:bg-white transition-colors font-medium"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Open original page
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="relative w-full" style={{ paddingBottom: '56.25%' }}>
+                    <iframe
+                      src={embedUrl}
+                      title={playingVideo.fileName}
+                      className="absolute inset-0 w-full h-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                    />
+                  </div>
+                )
               ) : (
                 <DirectVideoPlayer
                   key={playingVideo.url}

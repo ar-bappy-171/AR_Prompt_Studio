@@ -63,6 +63,24 @@ export function vimeoThumbnail(_url: string): string | null {
   return null;
 }
 
+/**
+ * Classify ANY URL into a video platform.
+ *
+ * Priority:
+ *   1. YouTube (any URL format)
+ *   2. Vimeo (any URL format)
+ *   3. Direct video file (URL ends in .mp4/.webm/.mov/.ogg/.ogv/.mkv/.m3u8)
+ *   4. 'link' — any other web page (blog post, news article, streaming site
+ *      page, etc.). We store it and let the player try to embed it; if the
+ *      site blocks framing, the user gets an "Open original page" button.
+ */
+export function classifyVideoUrl(url: string): VideoPlatform {
+  if (extractYouTubeId(url)) return 'youtube';
+  if (extractVimeoId(url)) return 'vimeo';
+  if (/\.(mp4|webm|mov|ogg|ogv|mkv|m3u8)(\?|#|$)/i.test(url)) return 'direct';
+  return 'link';
+}
+
 // Resolve a thumbnail URL for a reference video based on its platform
 export function resolveVideoThumbnail(
   url: string,
@@ -70,7 +88,7 @@ export function resolveVideoThumbnail(
 ): string | null {
   if (platform === 'youtube') return youtubeThumbnail(url);
   if (platform === 'vimeo') return vimeoThumbnail(url);
-  return null; // direct/local — use the video element itself for preview
+  return null; // direct/link/local — use the video element or a placeholder
 }
 
 // Resolve an embed URL for a video (used by the modal player)
@@ -81,5 +99,15 @@ export function resolveEmbedUrl(
 ): string | null {
   if (platform === 'youtube') return youtubeEmbedUrl(url, autoplay);
   if (platform === 'vimeo') return vimeoEmbedUrl(url, autoplay);
+  if (platform === 'link') return url; // try to iframe the page directly
   return null; // direct/local — use <video> element
+}
+
+// Extract a readable hostname/label from a URL (used for 'link' platform fileNames)
+export function urlHostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url.slice(0, 40);
+  }
 }

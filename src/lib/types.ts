@@ -20,7 +20,7 @@ export interface ReferenceVideo {
   duration: number;
 }
 
-export type VideoPlatform = 'direct' | 'youtube' | 'vimeo';
+export type VideoPlatform = 'direct' | 'youtube' | 'vimeo' | 'link';
 
 export interface GeneratedVideo {
   id: string;

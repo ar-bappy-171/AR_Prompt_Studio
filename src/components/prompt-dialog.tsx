@@ -80,6 +80,7 @@ export function PromptDialog() {
     updatePrompt,
     deleteReferenceImage,
     deleteReferenceVideo,
+    refreshPrompt,
     categories,
   } = usePromptStore();
   const { theme } = useTheme();
@@ -567,6 +568,7 @@ export function PromptDialog() {
                 onDelete={editingPrompt ? async (imageId) => {
                   await deleteReferenceImage(editingPrompt.id, imageId);
                 } : undefined}
+                onAdded={editingPrompt ? () => refreshPrompt(editingPrompt.id) : undefined}
               />
             </div>
 
@@ -580,10 +582,12 @@ export function PromptDialog() {
                   id: vid.id,
                   url: vid.url,
                   fileName: vid.fileName,
+                  platform: vid.platform,
                 })) || []}
                 onDelete={editingPrompt ? async (videoId) => {
                   await deleteReferenceVideo(editingPrompt.id, videoId);
                 } : undefined}
+                onAdded={editingPrompt ? () => refreshPrompt(editingPrompt.id) : undefined}
               />
             </div>
           </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback } from 'react';
-import { Upload, Link, X, Image as ImageIcon, Film, Loader2, Youtube, Video } from 'lucide-react';
+import { Upload, Link, X, Image as ImageIcon, Film, Loader2, Youtube, Video, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -25,6 +25,8 @@ interface MediaUploadProps {
     platform?: string;
   }>;
   onDelete?: (fileId: string) => void;
+  /** Called after a file/URL is successfully added so the parent can refresh */
+  onAdded?: () => void;
 }
 
 type VideoPlatformChoice = 'auto' | 'youtube' | 'vimeo' | 'direct';
@@ -36,7 +38,7 @@ const PLATFORM_LABEL: Record<VideoPlatformChoice, string> = {
   direct: 'Direct File (.mp4)',
 };
 
-export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: MediaUploadProps) {
+export function MediaUpload({ promptId, type, existingFiles = [], onDelete, onAdded }: MediaUploadProps) {
   const { theme } = useTheme();
   const [storageType, setStorageType] = useState<'local' | 'external'>('local');
   const [externalUrl, setExternalUrl] = useState('');
@@ -84,12 +86,13 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
       }
 
       toast.success(`${typeName} uploaded successfully`);
+      onAdded?.();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `Failed to upload ${typeName.toLowerCase()}`);
     } finally {
       setIsUploading(false);
     }
-  }, [promptId, uploadEndpoint, typeName]);
+  }, [promptId, uploadEndpoint, typeName, onAdded]);
 
   const handleExternalUrl = useCallback(async () => {
     if (!promptId) {
@@ -123,12 +126,13 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
 
       toast.success(`${typeName} added successfully`);
       setExternalUrl('');
+      onAdded?.();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `Failed to add ${typeName.toLowerCase()}`);
     } finally {
       setIsUploading(false);
     }
-  }, [promptId, externalUrl, uploadEndpoint, typeName, isVideo, platform]);
+  }, [promptId, externalUrl, uploadEndpoint, typeName, isVideo, platform, onAdded]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -162,6 +166,14 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
         </span>
       );
     }
+    if (p === 'link') {
+      return (
+        <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 border border-amber-500/30 shrink-0">
+          <Globe className="w-2.5 h-2.5" />
+          Link
+        </span>
+      );
+    }
     return (
       <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border/50 shrink-0">
         <Film className="w-2.5 h-2.5" />
@@ -179,15 +191,42 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
             <div key={file.id} className="relative group rounded-md overflow-hidden border border-border/50 bg-secondary/30">
               {type === 'image' ? (
                 <div className="aspect-square relative">
-                    <img
+                  <img
                     src={file.url}
                     alt={file.fileName}
                     className="w-full h-full object-cover"
+                    onError={(e) => {
+                      // If the URL isn't a loadable image, show a fallback
+                      const el = e.currentTarget;
+                      el.style.display = 'none';
+                      const fallback = el.nextElementSibling as HTMLElement | null;
+                      if (fallback) fallback.style.display = 'flex';
+                    }}
                   />
+                  <div
+                    style={{ display: 'none' }}
+                    className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-secondary text-muted-foreground p-1"
+                  >
+                    <Globe className="w-4 h-4" />
+                    <span className="text-[9px] truncate w-full text-center px-1">{file.fileName}</span>
+                    <a
+                      href={file.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[9px] underline text-blue-500"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Open ↗
+                    </a>
+                  </div>
                 </div>
               ) : (
                 <div className="flex items-center gap-2 p-2">
-                  <Film className="w-4 h-4 text-muted-foreground shrink-0" />
+                  {file.platform === 'link' ? (
+                    <Globe className="w-4 h-4 text-amber-500 shrink-0" />
+                  ) : (
+                    <Film className="w-4 h-4 text-muted-foreground shrink-0" />
+                  )}
                   <span className="text-xs text-foreground truncate flex-1">{file.fileName}</span>
                   {renderPlatformBadge(file.platform)}
                 </div>
@@ -296,7 +335,9 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
                   ? 'Paste Vimeo link (vimeo.com/123)...'
                   : isVideo && platform === 'direct'
                   ? 'Paste direct .mp4 / .webm URL...'
-                  : `Enter ${typeName.toLowerCase()} URL...`
+                  : isVideo
+                  ? 'Paste any video/page link — YouTube, Vimeo, .mp4, or any website...'
+                  : `Paste any image URL...`
               }
               value={externalUrl}
               onChange={(e) => setExternalUrl(e.target.value)}
@@ -317,7 +358,12 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete }: Me
 
           {isVideo && platform === 'auto' && (
             <p className="text-[10px] text-muted-foreground/70 px-1">
-              Auto-detect picks YouTube, Vimeo, or direct file based on the URL.
+              Auto-detect accepts <span className="font-medium">any link</span>: YouTube, Vimeo, direct video files, or any web page. If a page can&apos;t play inline, you&apos;ll get an &quot;Open original&quot; button.
+            </p>
+          )}
+          {!isVideo && (
+            <p className="text-[10px] text-muted-foreground/70 px-1">
+              Accepts <span className="font-medium">any URL</span>. If it isn&apos;t an image, you&apos;ll get an &quot;Open&quot; link.
             </p>
           )}
         </div>
