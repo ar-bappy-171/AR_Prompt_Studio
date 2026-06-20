@@ -353,9 +353,29 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
   },
 
   deleteReferenceImage: async (promptId, imageId) => {
+    // Optimistic update: remove the image from the prompt's referenceImages
+    // array IMMEDIATELY so the card disappears and can't be clicked again
+    // (prevents the double-click → 404 error toast bug).
+    const optimisticRemove = (p: Prompt): Prompt => ({
+      ...p,
+      referenceImages: p.referenceImages.filter((img) => img.id !== imageId),
+      // If this image was the chosen thumbnail media, clear the pointer
+      thumbnailMediaId: p.thumbnailMediaId === imageId ? null : p.thumbnailMediaId,
+    });
+    set((state) => ({
+      prompts: state.prompts.map((p) => (p.id === promptId ? optimisticRemove(p) : p)),
+      selectedPrompt: state.selectedPrompt?.id === promptId
+        ? optimisticRemove(state.selectedPrompt)
+        : state.selectedPrompt,
+      editingPrompt: state.editingPrompt?.id === promptId
+        ? optimisticRemove(state.editingPrompt)
+        : state.editingPrompt,
+    }));
+
     try {
       const res = await fetch(`/api/prompts/${promptId}/reference-images/${imageId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete image');
+      // Re-fetch the canonical prompt state to stay in sync with the server
       const updatedRes = await fetch(`/api/prompts/${promptId}`);
       if (updatedRes.ok) {
         const prompt = await updatedRes.json();
@@ -363,15 +383,38 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
         if (get().selectedPrompt?.id === promptId) {
           set({ selectedPrompt: prompt });
         }
+        if (get().editingPrompt?.id === promptId) {
+          set({ editingPrompt: prompt });
+        }
       }
       return true;
     } catch (error) {
       console.error('Failed to delete image:', error);
+      // On failure, re-fetch to restore the real server state
+      await get().refreshPrompt(promptId);
       return false;
     }
   },
 
   deleteReferenceVideo: async (promptId, videoId) => {
+    // Optimistic update: remove the video from the prompt's referenceVideos
+    // array IMMEDIATELY so the card disappears and can't be clicked again
+    // (prevents the double-click → 404 error toast bug).
+    const optimisticRemove = (p: Prompt): Prompt => ({
+      ...p,
+      referenceVideos: p.referenceVideos.filter((vid) => vid.id !== videoId),
+      thumbnailMediaId: p.thumbnailMediaId === videoId ? null : p.thumbnailMediaId,
+    });
+    set((state) => ({
+      prompts: state.prompts.map((p) => (p.id === promptId ? optimisticRemove(p) : p)),
+      selectedPrompt: state.selectedPrompt?.id === promptId
+        ? optimisticRemove(state.selectedPrompt)
+        : state.selectedPrompt,
+      editingPrompt: state.editingPrompt?.id === promptId
+        ? optimisticRemove(state.editingPrompt)
+        : state.editingPrompt,
+    }));
+
     try {
       const res = await fetch(`/api/prompts/${promptId}/reference-videos/${videoId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete video');
@@ -382,10 +425,14 @@ export const usePromptStore = create<PromptStore>((set, get) => ({
         if (get().selectedPrompt?.id === promptId) {
           set({ selectedPrompt: prompt });
         }
+        if (get().editingPrompt?.id === promptId) {
+          set({ editingPrompt: prompt });
+        }
       }
       return true;
     } catch (error) {
       console.error('Failed to delete video:', error);
+      await get().refreshPrompt(promptId);
       return false;
     }
   },

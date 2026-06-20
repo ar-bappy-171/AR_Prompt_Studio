@@ -45,7 +45,26 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete, onAd
   const [platform, setPlatform] = useState<VideoPlatformChoice>('auto');
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleDelete = useCallback((fileId: string) => {
+    if (!onDelete) return;
+    // Guard against double-clicks: if this file is already being deleted, ignore.
+    if (deletingIds.has(fileId)) return;
+    setDeletingIds((prev) => new Set(prev).add(fileId));
+    // The store's deleteReferenceImage/deleteReferenceVideo does an optimistic
+    // update so the card disappears instantly, but we track the in-flight state
+    // here too so the button shows a spinner and can't be re-triggered within
+    // the same render tick.
+    Promise.resolve(onDelete(fileId)).finally(() => {
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(fileId);
+        return next;
+      });
+    });
+  }, [onDelete, deletingIds]);
 
   const uploadEndpoint = type === 'image' ? '/api/upload/image' : '/api/upload/video';
   const acceptTypes = type === 'image' ? 'image/*' : 'video/*';
@@ -233,10 +252,16 @@ export function MediaUpload({ promptId, type, existingFiles = [], onDelete, onAd
               )}
               {onDelete && (
                 <button
-                  onClick={() => onDelete(file.id)}
-                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-destructive/80 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                  onClick={() => handleDelete(file.id)}
+                  disabled={deletingIds.has(file.id)}
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-destructive/80 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+                  aria-label={`Delete ${file.fileName}`}
                 >
-                  <X className="w-3 h-3" />
+                  {deletingIds.has(file.id) ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <X className="w-3 h-3" />
+                  )}
                 </button>
               )}
             </div>

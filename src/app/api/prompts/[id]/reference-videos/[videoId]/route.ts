@@ -3,6 +3,11 @@ import { db } from '@/lib/db';
 import { unlink } from 'fs/promises';
 
 // DELETE /api/prompts/[id]/reference-videos/[videoId] — Delete a reference video
+//
+// This endpoint is IDEMPOTENT: if the reference video has already been deleted
+// (e.g. the user double-clicked the delete button and the second request arrives
+// after the first one completed), we return 200 instead of 404. This matches the
+// REST semantics for DELETE and prevents spurious error toasts in the UI.
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string; videoId: string }> }
@@ -10,18 +15,17 @@ export async function DELETE(
   try {
     const { id, videoId } = await params;
 
-    // Verify the reference video exists and belongs to the prompt
+    // Look up the reference video
     const referenceVideo = await db.referenceVideo.findUnique({
       where: { id: videoId },
     });
 
+    // Idempotent: if it's already gone, that's still a success.
     if (!referenceVideo) {
-      return NextResponse.json(
-        { error: 'Reference video not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ message: 'Reference video already deleted' });
     }
 
+    // Guard: make sure it belongs to the prompt in the URL
     if (referenceVideo.promptId !== id) {
       return NextResponse.json(
         { error: 'Reference video does not belong to this prompt' },

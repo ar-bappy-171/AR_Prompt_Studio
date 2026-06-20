@@ -416,3 +416,55 @@ Stage Summary:
 - The server now stays alive across bash calls AND after my response ends — the user can preview it reliably.
 - This is the same mechanism agent-browser uses to persist.
 - The earlier `setsid` approach was counterproductive — it may have interfered with reparenting.
+
+---
+Task ID: 8
+Agent: Main (Z.ai Code)
+Task: User reported "when i try to delete any reference photo or video - it's deleting but having a error". Diagnose and fix.
+
+Work Log:
+- Inspected dev.log and found the smoking gun: the same reference ID was being DELETEd multiple times.
+  ```
+  DELETE .../reference-videos/cmqmpb2bj0004sqvwwa4hlfmw 200 in 606ms   ← 1st click succeeds
+  DELETE .../reference-videos/cmqmpb2bj0004sqvwwa4hlfmw 404 in 23ms    ← 2nd click fails
+  DELETE .../reference-videos/cmqmpb2bj0004sqvwwa4hlfmw 404 in 8ms     ← 3rd click fails
+  ```
+  Root cause: the delete button had no loading/disabled state, and the reference card stayed visible while the API call + refresh was in flight. A double-click (or rapid repeated click) fired the DELETE request 2-3 times. The first succeeded; the rest returned 404 ("not found") because the record was already gone — and the frontend showed that 404 as an error toast.
+
+- Fix #1 (Backend — idempotent DELETE): Updated both DELETE endpoints to return 200 instead of 404 when the record is already gone:
+  - `src/app/api/prompts/[id]/reference-videos/[videoId]/route.ts`
+  - `src/app/api/prompts/[id]/reference-images/[imageId]/route.ts`
+  Now: 1st delete → `200 "Reference video deleted successfully"`, 2nd+ delete → `200 "Reference video already deleted"`. This matches REST semantics for idempotent DELETE.
+
+- Fix #2 (Frontend store — optimistic update): Updated `deleteReferenceImage` and `deleteReferenceVideo` in `src/lib/store.ts` to optimistically remove the reference from `prompts`, `selectedPrompt`, AND `editingPrompt` arrays IMMEDIATELY (before the API call). This means the card disappears instantly, so the user can't click the delete button again. Also clears `thumbnailMediaId` if it pointed to the deleted media. On failure, re-fetches to restore the real server state.
+
+- Fix #3 (Frontend component — double-click guard): Updated `src/components/media-upload.tsx`:
+  - Added a `deletingIds` Set state to track which file IDs are currently being deleted.
+  - Added a `handleDelete` callback that ignores clicks for IDs already in the `deletingIds` set (prevents double-clicks within the same render tick, before the optimistic update propagates).
+  - The delete button now shows a spinner (Loader2) instead of the X icon while deleting, and is `disabled` to prevent re-clicking.
+  - Added `aria-label="Delete {fileName}"` for accessibility.
+
+- Verified end-to-end via curl:
+  - 1st DELETE → 200 "deleted successfully"
+  - 2nd DELETE → 200 "already deleted" (was 404 before fix)
+  - 3rd DELETE → 200 "already deleted"
+  - Same behavior for both images and videos.
+
+- Verified end-to-end via Agent Browser:
+  - Added a YouTube reference + an image reference to the Golden Hour prompt via API.
+  - Opened the Edit dialog — both references appeared with "Delete YouTube · dQw4w9WgXcQ" and "Delete 300" aria-labels.
+  - Clicked the YouTube video delete button → the reference disappeared INSTANTLY from the dialog (optimistic update).
+  - No error toast appeared (Notifications region empty).
+  - Zero console errors.
+  - API confirmed: Golden Hour now had 0 videos (successfully deleted).
+  - Dev.log showed only ONE DELETE request returning 200 — no duplicate 404s.
+
+- `bun run lint` → zero errors.
+
+Stage Summary:
+- ROOT CAUSE: the delete button had no in-flight guard, so double-clicks fired multiple DELETE requests. The first succeeded; subsequent ones returned 404 (already deleted), which the UI showed as error toasts.
+- FIXED with three layers of defense:
+  1. Backend DELETE is now idempotent (200 even if already gone) — eliminates the 404 error.
+  2. Store does optimistic UI — card disappears instantly, can't be re-clicked.
+  3. Component tracks deleting state — button disabled + spinner while in-flight.
+- Verified: deleting references now works cleanly with no error toasts.
