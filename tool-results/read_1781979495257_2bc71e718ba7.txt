@@ -1,0 +1,614 @@
+     1→'use client';
+     2→
+     3→import { useRef, useState } from 'react';
+     4→import { motion } from 'framer-motion';
+     5→import {
+     6→  Camera,
+     7→  Film,
+     8→  Pencil,
+     9→  Play,
+    10→  Copy,
+    11→  Star,
+    12→  Trash2,
+    13→  Sparkles,
+    14→  Video as VideoIcon,
+    15→  EyeOff,
+    16→  ImageIcon,
+    17→  Check,
+    18→  Globe,
+    19→} from 'lucide-react';
+    20→import {
+    21→  DropdownMenu,
+    22→  DropdownMenuTrigger,
+    23→  DropdownMenuContent,
+    24→  DropdownMenuItem,
+    25→  DropdownMenuSeparator,
+    26→  DropdownMenuLabel,
+    27→} from '@/components/ui/dropdown-menu';
+    28→import { Badge } from '@/components/ui/badge';
+    29→import { StatusBadge } from '@/components/status-badge';
+    30→import {
+    31→  AlertDialog,
+    32→  AlertDialogAction,
+    33→  AlertDialogCancel,
+    34→  AlertDialogContent,
+    35→  AlertDialogDescription,
+    36→  AlertDialogFooter,
+    37→  AlertDialogHeader,
+    38→  AlertDialogTitle,
+    39→  AlertDialogTrigger,
+    40→} from '@/components/ui/alert-dialog';
+    41→import { usePromptStore } from '@/lib/store';
+    42→import { useTheme } from '@/lib/theme-provider';
+    43→import { resolveThumbnail } from '@/lib/thumbnail';
+    44→import type { Prompt, ColorLabel, ThumbnailType } from '@/lib/types';
+    45→import { toast } from 'sonner';
+    46→
+    47→interface PromptCardProps {
+    48→  prompt: Prompt;
+    49→  onEdit: (prompt: Prompt) => void;
+    50→  onSelect: (prompt: Prompt) => void;
+    51→  onGenerate: (prompt: Prompt) => void;
+    52→  /** When provided, clicking a reference image opens the lightbox instead of the detail sheet */
+    53→  onImageZoom?: (images: Array<{ url: string; fileName: string }>, start: number) => void;
+    54→}
+    55→
+    56→function formatSerialNumber(num: number): string {
+    57→  return `#${String(num).padStart(3, '0')}`;
+    58→}
+    59→
+    60→const COLOR_DOT: Record<ColorLabel, string> = {
+    61→  none: '',
+    62→  red: 'bg-red-500',
+    63→  green: 'bg-green-500',
+    64→  yellow: 'bg-yellow-500',
+    65→  blue: 'bg-blue-500',
+    66→  purple: 'bg-purple-500',
+    67→};
+    68→
+    69→const COLOR_OPTIONS: { value: ColorLabel; label: string; dot: string }[] = [
+    70→  { value: 'none', label: 'No label', dot: 'bg-muted-foreground/40' },
+    71→  { value: 'red', label: 'Red', dot: 'bg-red-500' },
+    72→  { value: 'green', label: 'Green', dot: 'bg-green-500' },
+    73→  { value: 'yellow', label: 'Yellow', dot: 'bg-yellow-500' },
+    74→  { value: 'blue', label: 'Blue', dot: 'bg-blue-500' },
+    75→  { value: 'purple', label: 'Purple', dot: 'bg-purple-500' },
+    76→];
+    77→
+    78→export function PromptCard({ prompt, onEdit, onSelect, onGenerate, onImageZoom }: PromptCardProps) {
+    79→  const { theme } = useTheme();
+    80→  const {
+    81→    toggleFavorite,
+    82→    setColorLabel,
+    83→    deletePrompt,
+    84→    fetchPrompts,
+    85→    setPlayingVideo,
+    86→    setThumbnail,
+    87→    setHidden,
+    88→    viewMode,
+    89→  } = usePromptStore();
+    90→
+    91→  const thumbnail = resolveThumbnail(prompt);
+    92→  const videoRef = useRef<HTMLVideoElement>(null);
+    93→  const [hovering, setHovering] = useState(false);
+    94→
+    95→  const isList = viewMode === 'list';
+    96→
+    97→  const accentBg = theme === 'dark' ? 'from-emerald-500/20 via-teal-500/10' : 'from-blue-500/20 via-blue-400/10';
+    98→  const accentIcon = theme === 'dark' ? 'text-emerald-500/40' : 'text-blue-500/40';
+    99→  const tagBg = theme === 'dark' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-blue-500/10 text-blue-600 border-blue-500/20';
+   100→  const genBtnBg = theme === 'dark' ? 'bg-emerald-500/80 hover:bg-emerald-500' : 'bg-blue-500/80 hover:bg-blue-500';
+   101→  const shadowHover = theme === 'dark' ? 'hover:shadow-emerald-500/5' : 'hover:shadow-blue-500/5';
+   102→  const serialBadge = theme === 'dark' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-blue-500/15 text-blue-600';
+   103→  const accentText = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
+   104→  const hiddenBadge = theme === 'dark' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-amber-500/15 text-amber-700 border-amber-500/30';
+   105→
+   106→  const hasVideo = (prompt.referenceVideos?.length || 0) > 0 || (prompt.generatedVideos?.length || 0) > 0;
+   107→
+   108→  const handleCopy = async (e: React.MouseEvent) => {
+   109→    e.stopPropagation();
+   110→    try {
+   111→      await navigator.clipboard.writeText(prompt.promptText);
+   112→      toast.success('Prompt copied to clipboard!');
+   113→    } catch {
+   114→      toast.error('Failed to copy prompt');
+   115→    }
+   116→  };
+   117→
+   118→  const handleFavorite = (e: React.MouseEvent) => {
+   119→    e.stopPropagation();
+   120→    toggleFavorite(prompt);
+   121→  };
+   122→
+   123→  const handlePlay = (e: React.MouseEvent) => {
+   124→    e.stopPropagation();
+   125→    const refVid = prompt.referenceVideos?.[0];
+   126→    const genVid = prompt.generatedVideos?.[0];
+   127→    if (refVid) {
+   128→      setPlayingVideo({
+   129→        url: refVid.url,
+   130→        fileName: refVid.fileName,
+   131→        kind: 'reference',
+   132→        platform: (refVid.platform as 'direct' | 'youtube' | 'vimeo' | 'link') || 'direct',
+   133→      });
+   134→    } else if (genVid) {
+   135→      setPlayingVideo({ url: genVid.url, fileName: genVid.fileName, kind: 'generated', platform: 'direct' });
+   136→    } else {
+   137→      toast.error('No video available to play');
+   138→    }
+   139→  };
+   140→
+   141→  const handleDelete = async () => {
+   142→    const success = await deletePrompt(prompt.id);
+   143→    if (success) {
+   144→      toast.success('Prompt deleted');
+   145→      fetchPrompts();
+   146→    } else {
+   147→      toast.error('Failed to delete prompt');
+   148→    }
+   149→  };
+   150→
+   151→  const handleThumbnailClick = (e: React.MouseEvent) => {
+   152→    e.stopPropagation();
+   153→    // If it's an image thumbnail + lightbox available, open lightbox
+   154→    if (thumbnail.kind === 'image' && onImageZoom && (prompt.referenceImages?.length || 0) > 0) {
+   155→      const imgs = (prompt.referenceImages ?? []).map((im) => ({ url: im.url, fileName: im.fileName }));
+   156→      const start = Math.max(0, imgs.findIndex((im) => im.url === thumbnail.url));
+   157→      onImageZoom(imgs, start);
+   158→    } else if (thumbnail.kind === 'video') {
+   159→      // open video modal
+   160→      handlePlay(e);
+   161→    }
+   162→  };
+   163→
+   164→  const handleThumbPreview = () => {
+   165→    if (thumbnail.kind === 'video' && videoRef.current && thumbnail.autoplay) {
+   166→      if (hovering) {
+   167→        videoRef.current.play().catch(() => {});
+   168→      } else {
+   169→        videoRef.current.pause();
+   170→      }
+   171→    }
+   172→  };
+   173→
+   174→  const setThumbType = (type: ThumbnailType) => {
+   175→    // Pick the first media id of that type as the pinned media
+   176→    let mediaId: string | null = null;
+   177→    if (type === 'video' && prompt.referenceVideos?.length) {
+   178→      mediaId = prompt.referenceVideos[0].id;
+   179→    } else if (type === 'image' && prompt.referenceImages?.length) {
+   180→      mediaId = prompt.referenceImages[0].id;
+   181→    }
+   182→    setThumbnail(prompt, type, mediaId);
+   183→  };
+   184→
+   185→  // ---------- Thumbnail renderer (shared by grid + list) ----------
+   186→  const renderThumbnail = (aspectClass: string) => {
+   187→    return (
+   188→      <div
+   189→        className={`relative ${aspectClass} overflow-hidden bg-secondary/30`}
+   190→        onMouseEnter={() => { setHovering(true); handleThumbPreview(); }}
+   191→        onMouseLeave={() => { setHovering(false); handleThumbPreview(); }}
+   192→      >
+   193→        {thumbnail.kind === 'image' && thumbnail.url ? (
+   194→          <img
+   195→            src={thumbnail.url}
+   196→            alt={prompt.title}
+   197→            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 cursor-zoom-in"
+   198→            onClick={handleThumbnailClick}
+   199→            loading="lazy"
+   200→          />
+   201→        ) : thumbnail.kind === 'video' && thumbnail.autoplay && thumbnail.url ? (
+   202→          <video
+   203→            ref={videoRef}
+   204→            src={thumbnail.url}
+   205→            className="w-full h-full object-cover"
+   206→            muted
+   207→            loop
+   208→            playsInline
+   209→            preload="metadata"
+   210→            poster={thumbnail.poster || undefined}
+   211→            onClick={(e) => { e.stopPropagation(); handlePlay(e); }}
+   212→          />
+   213→        ) : thumbnail.kind === 'video' && thumbnail.poster ? (
+   214→          <img
+   215→            src={thumbnail.poster}
+   216→            alt={prompt.title}
+   217→            className="w-full h-full object-cover cursor-pointer"
+   218→            onClick={(e) => { e.stopPropagation(); handlePlay(e); }}
+   219→            loading="lazy"
+   220→          />
+   221→        ) : thumbnail.kind === 'video' && thumbnail.platform === 'link' ? (
+   222→          // Arbitrary web-page reference: show a Globe placeholder with a play affordance
+   223→          <div
+   224→            className={`w-full h-full bg-gradient-to-br ${accentBg} to-secondary flex flex-col items-center justify-center gap-1 cursor-pointer`}
+   225→            onClick={(e) => { e.stopPropagation(); handlePlay(e); }}
+   226→          >
+   227→            <Globe className={`w-8 h-8 ${accentIcon}`} />
+   228→            <span className="text-[10px] text-muted-foreground px-2 text-center truncate max-w-full">
+   229→              {(() => {
+   230→                try { return new URL(thumbnail.url || '').hostname.replace(/^www\./, ''); }
+   231→                catch { return 'Web link'; }
+   232→              })()}
+   233→            </span>
+   234→          </div>
+   235→        ) : (
+   236→          <div className={`w-full h-full bg-gradient-to-br ${accentBg} to-secondary flex items-center justify-center`}>
+   237→            <Film className={`w-8 h-8 ${accentIcon}`} />
+   238→          </div>
+   239→        )}
+   240→
+   241→        {/* Small "video" indicator when autoplaying */}
+   242→        {thumbnail.kind === 'video' && (
+   243→          <span className="absolute bottom-1.5 right-1.5 flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-black/60 text-white backdrop-blur-sm">
+   244→            <VideoIcon className="w-2.5 h-2.5" />
+   245→            Video
+   246→          </span>
+   247→        )}
+   248→
+   249→        {/* Top overlay row */}
+   250→        <div className="absolute top-2 left-2 right-2 flex items-start justify-between gap-1 pointer-events-none">
+   251→          <div className="flex items-center gap-1 pointer-events-auto">
+   252→            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${serialBadge} backdrop-blur-sm`}>
+   253→              {formatSerialNumber(prompt.serialNumber)}
+   254→            </span>
+   255→            {prompt.colorLabel !== 'none' && (
+   256→              <span className={`w-3 h-3 rounded-full ${COLOR_DOT[prompt.colorLabel]} ring-2 ring-card/50`} />
+   257→            )}
+   258→            {prompt.isHidden && (
+   259→              <span className={`flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded-md border ${hiddenBadge} backdrop-blur-sm`}>
+   260→                <EyeOff className="w-2.5 h-2.5" />
+   261→                Hidden
+   262→              </span>
+   263→            )}
+   264→          </div>
+   265→          <div className="flex items-center gap-1 pointer-events-auto">
+   266→            <motion.button
+   267→              whileTap={{ scale: 0.9 }}
+   268→              onClick={handleFavorite}
+   269→              className={`w-6 h-6 rounded-md flex items-center justify-center backdrop-blur-sm transition-colors ${
+   270→                prompt.isFavorite
+   271→                  ? `${accentText} ${theme === 'dark' ? 'bg-emerald-500/20' : 'bg-blue-500/15'}`
+   272→                  : 'text-white/80 bg-black/30 hover:bg-black/50'
+   273→              }`}
+   274→              title={prompt.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+   275→            >
+   276→              <Star className={`w-3.5 h-3.5 ${prompt.isFavorite ? 'fill-current' : ''}`} />
+   277→            </motion.button>
+   278→            <div className="rounded-md backdrop-blur-sm">
+   279→              <StatusBadge status={prompt.status as Prompt['status']} />
+   280→            </div>
+   281→          </div>
+   282→        </div>
+   283→
+   284→        {/* Hover overlay actions */}
+   285→        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center gap-2">
+   286→          {hasVideo && (
+   287→            <motion.button
+   288→              whileHover={{ scale: 1.1 }}
+   289→              whileTap={{ scale: 0.95 }}
+   290→              onClick={handlePlay}
+   291→              className="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white transition-colors"
+   292→              title="Play video"
+   293→            >
+   294→              <Play className="w-4 h-4" />
+   295→            </motion.button>
+   296→          )}
+   297→          <motion.button
+   298→            whileHover={{ scale: 1.1 }}
+   299→            whileTap={{ scale: 0.95 }}
+   300→            onClick={(e) => { e.stopPropagation(); onEdit(prompt); }}
+   301→            className="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white transition-colors"
+   302→            title="Edit prompt"
+   303→          >
+   304→            <Pencil className="w-4 h-4" />
+   305→          </motion.button>
+   306→          <motion.button
+   307→            whileHover={{ scale: 1.1 }}
+   308→            whileTap={{ scale: 0.95 }}
+   309→            onClick={(e) => { e.stopPropagation(); onGenerate(prompt); }}
+   310→            className={`w-10 h-10 rounded-full ${genBtnBg} flex items-center justify-center text-white transition-colors`}
+   311→            title="Generate video"
+   312→          >
+   313→            <Sparkles className="w-4 h-4" />
+   314→          </motion.button>
+   315→          <AlertDialog>
+   316→            <AlertDialogTrigger asChild>
+   317→              <motion.button
+   318→                whileHover={{ scale: 1.1 }}
+   319→                whileTap={{ scale: 0.95 }}
+   320→                onClick={(e) => e.stopPropagation()}
+   321→                className="w-10 h-10 rounded-full bg-destructive/80 hover:bg-destructive flex items-center justify-center text-white transition-colors"
+   322→                title="Delete prompt"
+   323→              >
+   324→                <Trash2 className="w-4 h-4" />
+   325→              </motion.button>
+   326→            </AlertDialogTrigger>
+   327→            <AlertDialogContent className="bg-card border-border/50" onClick={(e) => e.stopPropagation()}>
+   328→              <AlertDialogHeader>
+   329→                <AlertDialogTitle>Delete Prompt</AlertDialogTitle>
+   330→                <AlertDialogDescription>
+   331→                  Are you sure you want to delete &quot;{prompt.title}&quot;? This action cannot be undone.
+   332→                </AlertDialogDescription>
+   333→              </AlertDialogHeader>
+   334→              <AlertDialogFooter>
+   335→                <AlertDialogCancel onClick={(e) => e.stopPropagation()}>Cancel</AlertDialogCancel>
+   336→                <AlertDialogAction
+   337→                  onClick={(e) => { e.stopPropagation(); handleDelete(); }}
+   338→                  className="bg-destructive text-white hover:bg-destructive/90"
+   339→                >
+   340→                  Delete
+   341→                </AlertDialogAction>
+   342→              </AlertDialogFooter>
+   343→            </AlertDialogContent>
+   344→          </AlertDialog>
+   345→        </div>
+   346→      </div>
+   347→    );
+   348→  };
+   349→
+   350→  // ---------- List layout ----------
+   351→  if (isList) {
+   352→    return (
+   353→      <motion.div
+   354→        layout
+   355→        initial={{ opacity: 0, y: 8 }}
+   356→        animate={{ opacity: 1, y: 0 }}
+   357→        exit={{ opacity: 0, y: -8 }}
+   358→        transition={{ duration: 0.18 }}
+   359→        className={`group relative rounded-xl border border-border/50 bg-card overflow-hidden cursor-pointer shadow-sm ${shadowHover} hover:shadow-md transition-shadow flex`}
+   360→        onClick={() => onSelect(prompt)}
+   361→      >
+   362→        {/* Thumbnail (left) */}
+   363→        <div className="w-32 sm:w-44 shrink-0">
+   364→          {renderThumbnail('aspect-video w-full h-full')}
+   365→        </div>
+   366→
+   367→        {/* Content (right) */}
+   368→        <div className="flex-1 min-w-0 p-3 sm:p-4 flex flex-col gap-1.5">
+   369→          <div className="flex items-start justify-between gap-2">
+   370→            <h3 className="font-semibold text-sm text-foreground truncate flex-1">{prompt.title}</h3>
+   371→            <div className="flex items-center gap-1 shrink-0">
+   372→              <DropdownMenu>
+   373→                <DropdownMenuTrigger asChild>
+   374→                  <motion.button
+   375→                    whileTap={{ scale: 0.9 }}
+   376→                    onClick={(e) => e.stopPropagation()}
+   377→                    className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+   378→                    title="Color label"
+   379→                  >
+   380→                    {prompt.colorLabel === 'none' ? (
+   381→                      <span className="w-3 h-3 rounded-full border border-muted-foreground/40" />
+   382→                    ) : (
+   383→                      <span className={`w-3 h-3 rounded-full ${COLOR_DOT[prompt.colorLabel]}`} />
+   384→                    )}
+   385→                  </motion.button>
+   386→                </DropdownMenuTrigger>
+   387→                <DropdownMenuContent align="end" className="w-40 bg-card border-border/50" onClick={(e) => e.stopPropagation()}>
+   388→                  <DropdownMenuLabel className="text-xs text-muted-foreground">Color Label</DropdownMenuLabel>
+   389→                  <DropdownMenuSeparator />
+   390→                  {COLOR_OPTIONS.map((opt) => (
+   391→                    <DropdownMenuItem
+   392→                      key={opt.value}
+   393→                      className="flex items-center gap-2 cursor-pointer py-1.5"
+   394→                      onClick={() => setColorLabel(prompt, opt.value)}
+   395→                    >
+   396→                      <span className={`w-3 h-3 rounded-full ${opt.dot}`} />
+   397→                      <span className="text-sm">{opt.label}</span>
+   398→                    </DropdownMenuItem>
+   399→                  ))}
+   400→                </DropdownMenuContent>
+   401→              </DropdownMenu>
+   402→              <motion.button
+   403→                whileHover={{ scale: 1.1 }}
+   404→                whileTap={{ scale: 0.95 }}
+   405→                onClick={handleCopy}
+   406→                className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+   407→                title="Copy prompt text"
+   408→              >
+   409→                <Copy className="w-3.5 h-3.5" />
+   410→              </motion.button>
+   411→            </div>
+   412→          </div>
+   413→          <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+   414→            {prompt.promptText}
+   415→          </p>
+   416→          {prompt.tags && prompt.tags.length > 0 && (
+   417→            <div className="flex flex-wrap gap-1">
+   418→              {prompt.tags.slice(0, 4).map((tag) => (
+   419→                <Badge key={tag.id} variant="secondary" className={`text-[10px] h-5 px-1.5 ${tagBg}`}>
+   420→                  {tag.name}
+   421→                </Badge>
+   422→              ))}
+   423→              {prompt.tags.length > 4 && (
+   424→                <Badge variant="secondary" className="text-[10px] h-5 px-1.5">
+   425→                  +{prompt.tags.length - 4}
+   426→                </Badge>
+   427→              )}
+   428→            </div>
+   429→          )}
+   430→          <div className="flex items-center gap-3 pt-0.5 text-xs text-muted-foreground mt-auto">
+   431→            <span className="flex items-center gap-1">
+   432→              <Camera className="w-3 h-3" />
+   433→              {prompt.referenceImages?.length || 0}
+   434→            </span>
+   435→            <span className="flex items-center gap-1">
+   436→              <Film className="w-3 h-3" />
+   437→              {prompt.referenceVideos?.length || 0}
+   438→            </span>
+   439→            {(prompt.generatedVideos?.length || 0) > 0 && (
+   440→              <span className={`flex items-center gap-1 ${accentText}`}>
+   441→                <VideoIcon className="w-3 h-3" />
+   442→                {prompt.generatedVideos.length}
+   443→              </span>
+   444→            )}
+   445→            <span className="ml-auto text-[10px] capitalize text-muted-foreground/70 flex items-center gap-1">
+   446→              {prompt.categoryRef?.icon && <span>{prompt.categoryRef.icon}</span>}
+   447→              {prompt.categoryRef?.name || prompt.category}
+   448→            </span>
+   449→          </div>
+   450→        </div>
+   451→      </motion.div>
+   452→    );
+   453→  }
+   454→
+   455→  // ---------- Grid layout (default) ----------
+   456→  return (
+   457→    <motion.div
+   458→      layout
+   459→      initial={{ opacity: 0, scale: 0.95 }}
+   460→      animate={{ opacity: 1, scale: 1 }}
+   461→      exit={{ opacity: 0, scale: 0.95 }}
+   462→      whileHover={{ scale: 1.02 }}
+   463→      transition={{ duration: 0.2 }}
+   464→      className={`group relative rounded-xl border border-border/50 bg-card overflow-hidden cursor-pointer shadow-sm ${shadowHover} hover:shadow-md transition-shadow`}
+   465→      onClick={() => onSelect(prompt)}
+   466→    >
+   467→      {renderThumbnail('aspect-video')}
+   468→
+   469→      {/* Content */}
+   470→      <div className="p-4 space-y-2">
+   471→        <div className="flex items-start justify-between gap-2">
+   472→          <h3 className="font-semibold text-sm text-foreground truncate flex-1">{prompt.title}</h3>
+   473→          <div className="flex items-center gap-1 shrink-0">
+   474→            {/* Thumbnail source picker (#15) */}
+   475→            {((prompt.referenceImages?.length || 0) > 0 || (prompt.referenceVideos?.length || 0) > 0) && (
+   476→              <DropdownMenu>
+   477→                <DropdownMenuTrigger asChild>
+   478→                  <motion.button
+   479→                    whileTap={{ scale: 0.9 }}
+   480→                    onClick={(e) => e.stopPropagation()}
+   481→                    className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+   482→                    title="Thumbnail source"
+   483→                  >
+   484→                    <ImageIcon className="w-3.5 h-3.5" />
+   485→                  </motion.button>
+   486→                </DropdownMenuTrigger>
+   487→                <DropdownMenuContent align="end" className="w-48 bg-card border-border/50" onClick={(e) => e.stopPropagation()}>
+   488→                  <DropdownMenuLabel className="text-xs text-muted-foreground">Use as thumbnail</DropdownMenuLabel>
+   489→                  <DropdownMenuSeparator />
+   490→                  <DropdownMenuItem
+   491→                    className="flex items-center gap-2 cursor-pointer py-1.5"
+   492→                    disabled={(prompt.referenceVideos?.length || 0) === 0}
+   493→                    onClick={() => setThumbType('video')}
+   494→                  >
+   495→                    <VideoIcon className="w-3.5 h-3.5" />
+   496→                    <span className="text-sm flex-1">Reference video</span>
+   497→                    {(prompt.thumbnailType === 'video' || (prompt.thumbnailType === 'auto' && (prompt.referenceVideos?.length || 0) > 0)) && (
+   498→                      <Check className={`w-3 h-3 ${accentText}`} />
+   499→                    )}
+   500→                  </DropdownMenuItem>
+   501→                  <DropdownMenuItem
+   502→                    className="flex items-center gap-2 cursor-pointer py-1.5"
+   503→                    disabled={(prompt.referenceImages?.length || 0) === 0}
+   504→                    onClick={() => setThumbType('image')}
+   505→                  >
+   506→                    <ImageIcon className="w-3.5 h-3.5" />
+   507→                    <span className="text-sm flex-1">Reference image</span>
+   508→                    {prompt.thumbnailType === 'image' && <Check className={`w-3 h-3 ${accentText}`} />}
+   509→                  </DropdownMenuItem>
+   510→                  <DropdownMenuSeparator />
+   511→                  <DropdownMenuItem
+   512→                    className="flex items-center gap-2 cursor-pointer py-1.5"
+   513→                    onClick={() => setThumbnail(prompt, 'auto', null)}
+   514→                  >
+   515→                    <Film className="w-3.5 h-3.5" />
+   516→                    <span className="text-sm flex-1">Auto (video first)</span>
+   517→                    {prompt.thumbnailType === 'auto' && <Check className={`w-3 h-3 ${accentText}`} />}
+   518→                  </DropdownMenuItem>
+   519→                </DropdownMenuContent>
+   520→              </DropdownMenu>
+   521→            )}
+   522→            <DropdownMenu>
+   523→              <DropdownMenuTrigger asChild>
+   524→                <motion.button
+   525→                  whileTap={{ scale: 0.9 }}
+   526→                  onClick={(e) => e.stopPropagation()}
+   527→                  className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+   528→                  title="Color label"
+   529→                >
+   530→                  {prompt.colorLabel === 'none' ? (
+   531→                    <span className="w-3 h-3 rounded-full border border-muted-foreground/40" />
+   532→                  ) : (
+   533→                    <span className={`w-3 h-3 rounded-full ${COLOR_DOT[prompt.colorLabel]}`} />
+   534→                  )}
+   535→                </motion.button>
+   536→              </DropdownMenuTrigger>
+   537→              <DropdownMenuContent align="end" className="w-44 bg-card border-border/50" onClick={(e) => e.stopPropagation()}>
+   538→                <DropdownMenuLabel className="text-xs text-muted-foreground">Color Label</DropdownMenuLabel>
+   539→                <DropdownMenuSeparator />
+   540→                {COLOR_OPTIONS.map((opt) => (
+   541→                  <DropdownMenuItem
+   542→                    key={opt.value}
+   543→                    className="flex items-center gap-2 cursor-pointer py-1.5"
+   544→                    onClick={() => setColorLabel(prompt, opt.value)}
+   545→                  >
+   546→                    <span className={`w-3 h-3 rounded-full ${opt.dot}`} />
+   547→                    <span className="text-sm">{opt.label}</span>
+   548→                  </DropdownMenuItem>
+   549→                ))}
+   550→                <DropdownMenuSeparator />
+   551→                <DropdownMenuItem
+   552→                  className="flex items-center gap-2 cursor-pointer py-1.5"
+   553→                  onClick={() => setHidden(prompt, !prompt.isHidden)}
+   554→                >
+   555→                  <EyeOff className="w-3.5 h-3.5" />
+   556→                  <span className="text-sm">{prompt.isHidden ? 'Unhide' : 'Hide'} from All</span>
+   557→                </DropdownMenuItem>
+   558→              </DropdownMenuContent>
+   559→            </DropdownMenu>
+   560→            <motion.button
+   561→              whileHover={{ scale: 1.1 }}
+   562→              whileTap={{ scale: 0.95 }}
+   563→              onClick={handleCopy}
+   564→              className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+   565→              title="Copy prompt text"
+   566→            >
+   567→              <Copy className="w-3.5 h-3.5" />
+   568→            </motion.button>
+   569→          </div>
+   570→        </div>
+   571→        <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+   572→          {prompt.promptText}
+   573→        </p>
+   574→
+   575→        {prompt.tags && prompt.tags.length > 0 && (
+   576→          <div className="flex flex-wrap gap-1">
+   577→            {prompt.tags.slice(0, 3).map((tag) => (
+   578→              <Badge key={tag.id} variant="secondary" className={`text-[10px] h-5 px-1.5 ${tagBg}`}>
+   579→                {tag.name}
+   580→              </Badge>
+   581→            ))}
+   582→            {prompt.tags.length > 3 && (
+   583→              <Badge variant="secondary" className="text-[10px] h-5 px-1.5">
+   584→                +{prompt.tags.length - 3}
+   585→              </Badge>
+   586→            )}
+   587→          </div>
+   588→        )}
+   589→
+   590→        <div className="flex items-center gap-3 pt-1 text-xs text-muted-foreground">
+   591→          <span className="flex items-center gap-1">
+   592→            <Camera className="w-3 h-3" />
+   593→            {prompt.referenceImages?.length || 0}
+   594→          </span>
+   595→          <span className="flex items-center gap-1">
+   596→            <Film className="w-3 h-3" />
+   597→            {prompt.referenceVideos?.length || 0}
+   598→          </span>
+   599→          {(prompt.generatedVideos?.length || 0) > 0 && (
+   600→            <span className={`flex items-center gap-1 ${accentText}`}>
+   601→              <VideoIcon className="w-3 h-3" />
+   602→              {prompt.generatedVideos.length}
+   603→            </span>
+   604→          )}
+   605→          <span className="ml-auto text-[10px] capitalize text-muted-foreground/70 flex items-center gap-1">
+   606→            {prompt.categoryRef?.icon && <span>{prompt.categoryRef.icon}</span>}
+   607→            {prompt.categoryRef?.name || prompt.category}
+   608→          </span>
+   609→        </div>
+   610→      </div>
+   611→    </motion.div>
+   612→  );
+   613→}
+   614→

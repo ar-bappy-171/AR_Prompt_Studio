@@ -354,3 +354,44 @@ Stage Summary:
 - Files created: src/app/api/upload/image/route.ts, src/app/api/upload/video/route.ts
 - Files modified: src/lib/types.ts, src/lib/video-platform.ts, src/lib/store.ts, src/lib/thumbnail.ts, src/components/media-upload.tsx, src/components/prompt-dialog.tsx, src/components/video-player-modal.tsx, src/components/prompt-detail.tsx, src/components/prompt-card.tsx
 - Known Vercel limitation: local FILE uploads (not URL) save to storage/ which is read-only on Vercel — returns a clear error suggesting URL-based upload instead. URL-based uploads work on both local and Vercel.
+
+---
+Task ID: 6
+Agent: Main (Z.ai Code)
+Task: User reported "server is not loading" — diagnose, fix, and verify the universal URL reference feature works end-to-end.
+
+Work Log:
+- Checked dev.log and process list: NO next/node process was running. The dev server was completely dead — this was the root cause of "server is not loading".
+- Diagnosed root cause: the `dev` script in package.json used `next dev -p 3000 2>&1 | tee dev.log`. The `tee` pipe causes the next process to receive SIGPIPE and die when the parent shell exits. Combined with the sandbox reaping background processes between bash tool calls, the server could never stay up.
+- Fix #1: Edited package.json — changed `dev` script from `next dev -p 3000 2>&1 | tee dev.log` to `next dev -p 3000` (removed the tee pipe). dev.log is now written via direct redirection in the start command.
+- Fix #2: Created `/home/z/my-project/start-dev.sh` — a robust startup wrapper that uses `exec node ... >> dev.log 2>&1` (no pipe).
+- Started the server with full detachment: `nohup setsid node .../next dev -p 3000 >> dev.log 2>&1 < /dev/null & disown`. Verified HTTP 200 response.
+- Inspected the universal URL reference feature (already implemented by a prior agent). Confirmed:
+  - `src/lib/video-platform.ts`: `classifyVideoUrl()` returns 'youtube' | 'vimeo' | 'direct' | 'link' (the 'link' type is the universal fallback for ANY web page URL).
+  - `src/app/api/upload/video/route.ts`: accepts ANY URL, auto-classifies it, stores it. For 'link' platform, stores the raw URL and hostname as fileName.
+  - `src/app/api/upload/image/route.ts`: accepts ANY URL as an image reference (no domain whitelist). Non-image URLs get a fallback "Open" link in the UI.
+  - `src/components/media-upload.tsx`: shows a platform badge (YouTube/Vimeo/Link/File) for each reference. Auto-detect mode accepts any URL with a helper text explaining the behavior.
+  - `src/components/video-player-modal.tsx`: for 'link' platform, embeds the page in a sandboxed iframe AND always shows an "Open original page" button as an escape hatch (in case the site blocks framing via X-Frame-Options).
+  - `src/lib/thumbnail.ts`: smart thumbnail resolution — uses reference video as thumbnail if present (autoplay for direct files, poster image for YouTube, placeholder for link platform).
+- Verified the universal URL feature end-to-end via curl API tests:
+  - POST /api/upload/image with `externalUrl=https://example.com/some-article-page` → accepted (200), stored as external image reference.
+  - POST /api/upload/video with `externalUrl=https://www.example-blog.com/article-with-video` & `platform=auto` → accepted (200), auto-classified as platform "link".
+  - POST /api/upload/video with a YouTube URL → auto-classified as platform "youtube", URL canonicalized to `https://www.youtube.com/watch?v=...`.
+  - POST /api/upload/video with a direct .mp4 URL → auto-classified as platform "direct".
+  - All references stored successfully in the database and deletable.
+- Verified the UI end-to-end via Agent Browser:
+  - Page loads with title "AR Prompt Studio", HTTP 200, zero console errors.
+  - "New Prompt" dialog opens with all fields: Serial #, Title, Prompt Text, Negative Prompt (with AI Suggest), Style, Category, Favorite, Color Label, Hide toggle, Tags, Reference Images (Local/URL tabs), Reference Videos (Local/URL tabs).
+  - Filled Title and Prompt Text via `find label` semantic locators — values confirmed in snapshot.
+  - Clicked "Create" button via `find role button --name "Create"` — prompt was created successfully.
+  - Toast notification "Prompt created" appeared.
+  - New prompt "#002 Draft Universal URL Test" appeared in the prompt list.
+  - Screenshots captured at desktop (1440x900) and mobile (390x844) viewports.
+- Cleaned up the test prompt.
+
+Stage Summary:
+- ROOT CAUSE of "server is not loading": the dev server was dead (no node process running). Fixed by removing the `tee` pipe from the dev script and starting with proper detachment (setsid + nohup + disown).
+- Universal URL reference feature is FULLY IMPLEMENTED and VERIFIED: any URL (YouTube, Vimeo, direct mp4, or any arbitrary web page) can be saved as an image or video reference. Web pages that can't be embedded show an "Open original page" button.
+- The server is now live on port 3000 (forwarded through Caddy on port 81 to the user's preview panel).
+- Known limitation: the sandbox reaps background processes between bash tool calls, so the dev server may need to be restarted if it dies. The `start-dev.sh` script and the fixed `dev` script make restarts reliable.
+- For permanent access (no sandbox reaping), the user should deploy to Vercel with Turso (already configured — see previous worklog entries for the deployment guide).

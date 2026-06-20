@@ -1,0 +1,357 @@
+     1→---
+     2→Task ID: 2
+     3→Agent: Backend Developer
+     4→Task: Update backend APIs
+     5→
+     6→Work Log:
+     7→- Read existing API route files and Prisma schema to understand current code structure
+     8→- Updated `/src/app/api/prompts/route.ts`:
+     9→  - POST: Added auto-assign serialNumber logic (finds max serialNumber in DB, adds 1). If user provides serialNumber, uses that instead.
+    10→  - GET: Added query parameter support for sorting via `?sort=` parameter:
+    11→    - `newest`: orderBy createdAt desc
+    12→    - `oldest`: orderBy createdAt asc
+    13→    - `title-asc`: orderBy title asc
+    14→    - `title-desc`: orderBy title desc
+    15→    - `serial`: orderBy serialNumber asc
+    16→    - `most-refs`: JS-side sort by (referenceImages.length + referenceVideos.length) desc
+    17→    - `recently-updated`: orderBy updatedAt desc (default)
+    18→- Updated `/src/app/api/prompts/[id]/route.ts`:
+    19→  - PUT: Added `serialNumber` to destructured body fields
+    20→  - PUT: Added conditional spread for serialNumber update with Number() conversion
+    21→  - serialNumber is already included in response via existing include/transform logic
+    22→- Created `/src/app/api/import-export/route.ts`:
+    23→  - GET: Exports all prompts with full relations as JSON with version "1.0", exportedAt timestamp, and complete prompt data including tags (as name strings), referenceImages, referenceVideos, generatedVideos, and ISO date strings
+    24→  - POST: Imports prompts from JSON body, handles duplicate serialNumbers by reassigning, upserts tags, creates referenceImages/referenceVideos/generatedVideos for each prompt, returns importedCount
+    25→- Regenerated Prisma client after schema had serialNumber field added
+    26→- Cleared Next.js build cache to resolve stale Prisma client issues
+    27→- Tested all endpoints via curl: GET with all sort options, POST with auto/explicit serialNumber, PUT with serialNumber update, export and import
+    28→- All lint checks pass with zero errors
+    29→
+    30→Stage Summary:
+    31→- `/src/app/api/prompts/route.ts` — POST auto-assigns serialNumber, GET supports 7 sort modes (default: recently-updated)
+    32→- `/src/app/api/prompts/[id]/route.ts` — PUT accepts serialNumber in update body, included in response
+    33→- `/src/app/api/import-export/route.ts` — Full export (version "1.0" format) and import with duplicate serialNumber reassignment
+    34→- All endpoints tested and verified working correctly
+    35→- Zero lint errors on modified files
+    36→
+    37→---
+    38→Task ID: 2
+    39→Agent: Backend Developer (v3 features)
+    40→Task: Add Category management, Favorites, Color Labels, and re-seed 1 demo prompt
+    41→
+    42→Work Log:
+    43→- Read previous worklog and existing API routes/types to understand context
+    44→- Updated `/prisma/schema.prisma`:
+    45→  - Added `Category` model (id, name @unique, icon default "📂", parentId self-relation "CategoryHierarchy" with onDelete: Cascade, children, prompts, createdAt)
+    46→  - Added to `Prompt` model: `isFavorite Boolean @default(false)`, `colorLabel String @default("none")`, `categoryId String?`, `categoryRef Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)`
+    47→  - Kept the existing denormalized `category String @default("general")` field for backward-compat with existing frontend filter logic. Named the relation field `categoryRef` (not `category`) to avoid Prisma field-name collision with the existing String `category` field.
+    48→- Ran `bun run db:push` (accepted default, schema synced) and `bun run db:generate` (Prisma client regenerated)
+    49→- Created `/src/app/api/categories/route.ts`:
+    50→  - GET: returns flat array of all categories ordered by name asc (select id, name, icon, parentId, createdAt). Frontend builds the tree.
+    51→  - POST: creates a category. Body `{ name, icon?, parentId? }`. Validates name non-empty, verifies parentId exists if provided. Returns 409 on duplicate name (P2002), 400 on missing parent.
+    52→- Created `/src/app/api/categories/[id]/route.ts`:
+    53→  - GET: returns a single category with children + prompt title/id list
+    54→  - PUT: updates `{ name?, icon?, parentId? }`. Prevents setting parentId to own id, and walks up the parent chain to prevent moving under a descendant (cycle prevention). 409 on duplicate name.
+    55→  - DELETE: deletes by id. Self-relation onDelete:Cascade removes subcategories; prompts' categoryId becomes null via SetNull. 404 if not found.
+    56→- Updated `/src/app/api/prompts/route.ts`:
+    57→  - GET: added `where` filters — `?favorite=true` filters isFavorite=true, `?categoryId=xxx` filters by category. Added `categoryRef` (id/name/icon) to include. Kept all existing sort modes.
+    58→  - POST: accepts `isFavorite` (default false), `colorLabel` (default 'none'), `categoryId` (optional). When categoryId is provided, verifies it exists, sets `categoryRef`, and auto-syncs the denormalized `category` string field to the resolved category's name. Returns 400 if categoryId doesn't exist.
+    59→- Updated `/src/app/api/prompts/[id]/route.ts`:
+    60→  - GET/PUT/DELETE: added `categoryRef` include to all responses
+    61→  - PUT: accepts `isFavorite`, `colorLabel`, `categoryId`. When categoryId changes, auto-syncs the `category` string field to the new category's name (or 'general' if null/empty). Validates categoryId existence.
+    62→- Updated `/src/app/api/import-export/route.ts`:
+    63→  - GET (export): bumped version to "1.1". Added a top-level `categories` array (each with `name`, `icon`, `parentName` — null if top-level). Each prompt now exports `categoryName` (resolved from categoryRef, fallback to denormalized category field), `isFavorite`, `colorLabel`. Drops the old `category` field on prompts in favor of `categoryName`.
+    64→  - POST (import): handles both v1.0 (no categories array, uses prompt.category) and v1.1 (with categories array). Two-pass category import (top-level first, then children, repeat until no progress) to handle arbitrary nesting. Builds a name→id map for categoryId resolution. Imports prompts with isFavorite/colorLabel/categoryId from the v1.1 payload. Returns `{ message, importedCount, categoriesCount }`.
+    65→- Created `/scripts/seed.ts`:
+    66→  - Wipes PromptTag, GeneratedVideo, ReferenceVideo, ReferenceImage, Prompt, Tag, Category tables
+    67→  - Creates 5 categories: Cinematic (🎬), Slow Motion (🐌, parent Cinematic), Animation (✨), Nature (🌿), General (📝)
+    68→  - Upserts 3 tags: cinematic, drone, nature
+    69→  - Creates exactly 1 demo prompt: serialNumber=1, "Golden Hour Drone Sweep", in Cinematic category, with the exact prompt text from the task spec
+    70→  - Cleans orphan files in storage/images and storage/videos
+    71→  - Reports final counts (verified: 1 prompt, 5 categories)
+    72→  - Imports db from `../src/lib/db` (project root-relative)
+    73→- Ran `bun run scripts/seed.ts` — completed successfully with "Seed complete: 1 prompt(s), 5 categories"
+    74→- After schema changes, the dev server had a stale in-memory PrismaClient (because globalThis.prisma was cached). Cleared `.next/` and restarted the dev server (`setsid bash -c 'exec bun run dev' < /dev/null > /tmp/dev4.log 2>&1 &`) so the new client took effect. Dev server now listening on port 3000.
+    75→- Re-ran the seed script after destructive tests to restore the canonical initial state.
+    76→
+    77→Verification (curl tests):
+    78→- GET /api/categories -> 5 categories, Slow Motion's parentId points to Cinematic ✓
+    79→- POST /api/categories (create + subcategory + duplicate-name 409 + empty-name 400) ✓
+    80→- PUT /api/categories/[id] (rename + self-parent 400 cycle protection) ✓
+    81→- DELETE /api/categories/[id] (200 + 404 + cascade delete verified: deleting Cinematic removed both subcategories and SetNull'd the prompt's categoryId while keeping the denormalized `category="Cinematic"` string for backward compat) ✓
+    82→- POST /api/prompts with isFavorite/colorLabel/categoryId -> returned correct fields, `category` auto-synced to category name ✓
+    83→- PUT /api/prompts/[id] toggling isFavorite/colorLabel works; changing categoryId syncs `category` string; setting categoryId=null resets `category` to 'general' ✓
+    84→- GET /api/prompts?favorite=true filters favorites correctly ✓
+    85→- GET /api/prompts?categoryId=xxx filters by category ✓
+    86→- GET /api/import-export returns v1.1 format with `categories` array (parentName) + prompts with categoryName/isFavorite/colorLabel ✓
+    87→- POST /api/import-export imports v1.1 payload: upserts categories by name (parent resolution), imports prompts with categoryId resolved from categoryName, returns `{ importedCount, categoriesCount }` ✓
+    88→
+    89→Lint: `bun run lint` passes with zero errors and zero warnings.
+    90→
+    91→Stage Summary:
+    92→- Files created: `prisma/schema.prisma` (modified), `src/app/api/categories/route.ts`, `src/app/api/categories/[id]/route.ts`, `src/app/api/prompts/route.ts` (modified), `src/app/api/prompts/[id]/route.ts` (modified), `src/app/api/import-export/route.ts` (modified), `scripts/seed.ts`
+    93→- `bun run db:push` and `bun run db:generate` succeeded
+    94→- Seed script run successfully — DB now has exactly 1 demo prompt ("Golden Hour Drone Sweep") and 5 categories (Cinematic + Slow Motion subcategory, Animation, Nature, General)
+    95→- All endpoints tested via curl and verified working
+    96→- Zero lint errors
+    97→- The dev server was restarted (after schema/client regeneration) so the frontend can immediately consume the new endpoints
+    98→
+    99→---
+   100→Task ID: 4-9
+   101→Agent: Frontend Integrator (Phase 3 + Verification)
+   102→Task: Restructure page.tsx (new top bar with category dropdown + sort icon + mobile bottom bar, remove sidebar), update prompt-dialog with dynamic categories/color-label/favorite, and perform Agent Browser self-verification
+   103→
+   104→Work Log:
+   105→- Read all existing component files to understand the state: store.ts, types.ts, theme-provider.tsx, prompt-card.tsx, category-dropdown.tsx, sort-dropdown.tsx, video-player-modal.tsx, mobile-bottom-bar.tsx, prompt-detail.tsx, prompt-dialog.tsx, generate-dialog.tsx, status-badge.tsx, empty-state.tsx, search-bar.tsx, layout.tsx, globals.css
+   106→- Confirmed previous agents (Task IDs 2 & 2-v3) had already built: backend APIs (categories CRUD, prompts with serialNumber/favorite/colorLabel, import-export v1.1, seed 1 demo prompt), store.ts with all actions, types.ts with Category/ColorLabel/PlayingVideo, theme-provider.tsx (dark/light), and all UI components (prompt-card with favorite/color/delete/play-modal/generate-icon, category-dropdown with create/delete tree, sort-dropdown with 7 options + favorites filter, video-player-modal, mobile-bottom-bar, prompt-detail with copy/serial/category)
+   107→- The page.tsx was still using the OLD sidebar layout. Rewrote it completely:
+   108→  - Desktop top bar: Logo + "AR Prompt Studio" | CategoryDropdown (center) | Search input + SortDropdown icon + Export + Import + Theme toggle + New Prompt (right)
+   109→  - Mobile top bar: Logo + "AR Prompt Studio" | current category name + prompt count (center) | Search icon + Theme toggle (right). NO category tabs, NO import/export in mobile top bar (moved to bottom bar)
+   110→  - Mobile expandable search row (toggled by search icon) containing search input + category dropdown + sort + export/import
+   111→  - Added pb-20 md:pb-0 to main so content isn't hidden behind the mobile floating bottom bar
+   112→  - Imported VideoPlayerModal and MobileBottomBar components
+   113→  - Removed AppSidebar import and usage
+   114→- Deleted unused src/components/app-sidebar.tsx
+   115→- Updated prompt-dialog.tsx:
+   116→  - Replaced hardcoded CATEGORIES with dynamic categories from usePromptStore
+   117→  - Changed `category` (string) state to `categoryId` (string, 'none' default) state
+   118→  - On save: resolves categoryId -> category name for backward-compat `category` field, sends both categoryId and category
+   119→  - Added `isFavorite` state + Star toggle button (new Favorite/Color Label grid row)
+   120→  - Added `colorLabel` state + color dot picker (None/Red/Green/Yellow/Blue/Purple) with ring selection indicator
+   121→  - useEffect now hydrates isFavorite and colorLabel from editingPrompt
+   122→  - Added `accentText` variable for theme-aware text color on favorite button
+   123→- Ran `bun run lint` -> zero errors, zero warnings
+   124→
+   125→Agent Browser Self-Verification (desktop 1280x800 + mobile 375x812):
+   126→- Desktop: Page renders "AR Prompt Studio" header with category dropdown ("📦 All Prompts 1"), search, sort icon ("Sort: Newest First"), export/import, theme toggle, New Prompt button. 1 demo prompt card "#001 Golden Hour Drone Sweep" with all hover actions (favorite, edit, generate-sparkles, delete, color-label, copy). NO console errors, NO page errors.
+   127→- Category dropdown opens: shows All Prompts, Animation, Cinematic (1), Slow Motion (subcategory with ↳), General, Nature — each with a Delete button + "New Category" option at bottom. Verified categories CAN be created and deleted.
+   128→- New Prompt dialog: Serial #, Title, Prompt Text, Negative Prompt, Style dropdown, Category dropdown (DYNAMIC — shows None/Animation/Cinematic/General/Nature/Slow Motion↳ from DB), Favorite toggle, Color Label picker (6 dots), Tags input, Reference Images/Videos upload (Local/URL tabs), Cancel/Create.
+   129→- Created a test prompt "#002 Test Prompt 2" in Cinematic category -> appeared on grid with serial auto-incremented to #002 and 🎬 Cinematic shown. Count went to 2.
+   130→- Theme toggle: clicked Sun icon, html class changed from "dark" to "light", body bg became white (lab 97.68), text dark. White-Blue theme confirmed.
+   131→- Mobile (375x812): Top bar shows ONLY "AR Prompt Studio" + "All Prompts" + "2 prompts" + Search icon + Theme toggle. Floating bottom nav "Mobile actions" with 7 icons: New, Search, Sort, Starred(favorites), Export, Import, Theme. Search icon opens expandable row with search input + category dropdown + sort + export/import.
+   132→- Delete prompt: clicked trash icon on card -> AlertDialog "Delete Prompt" with Cancel/Delete -> confirmed -> prompt removed, count back to 1.
+   133→- Copy prompt: clicked copy icon -> toast "Prompt copied to clipboard!" appeared.
+   134→- Prompt detail sheet: clicked card -> right-side Sheet opened with title, serial #001, favorite toggle, Generate (Sparkles) + Edit + More menu, prompt text + Copy, negative prompt, tags, reference/generated video sections, metadata (Serial/Created/Updated).
+   135→- Sort dropdown: opens with 7 sort options (Newest, Oldest, Recently Updated, Title A→Z, Title Z→A, Serial Number, Most References) + "Favorites only" checkbox.
+   136→- Dev log: zero errors/warnings during all interactions.
+   137→- Final DB state: 1 prompt ("Golden Hour Drone Sweep" #001), 5 categories — matches the "only 1 demo prompt" requirement.
+   138→
+   139→Stage Summary:
+   140→- src/app/page.tsx — fully rewritten with new layout (top bar + category dropdown + sort icon + mobile bottom bar, no sidebar)
+   141→- src/components/prompt-dialog.tsx — dynamic categories + color label picker + favorite toggle
+   142→- src/components/app-sidebar.tsx — DELETED (no longer needed)
+   143→- All 7 v2 features + 7 change-requests + 2 v3 features (Favorites, Color Labels) implemented and browser-verified
+   144→- Lint: zero errors. Dev server: running clean on port 3000. Agent Browser: all core interactions verified on desktop and mobile.
+   145→
+   146→---
+   147→Task ID: 10
+   148→Agent: Full-Stack Developer (Option C: Platform Support)
+   149→Task: Add full platform support for reference videos — YouTube, Vimeo, Direct File, and Local upload with a platform dropdown
+   150→
+   151→Work Log:
+   152→- Read existing media-upload.tsx, files API, reference-videos delete API, prisma schema, types.ts, import-export route, prompt-detail.tsx, prompt-card.tsx, video-player-modal.tsx to understand current state
+   153→- Found that /api/upload/image and /api/upload/video routes were MISSING (returned 404) — the media-upload component called them but they didn't exist
+   154→- Updated prisma/schema.prisma: added `platform String @default("direct")` field to ReferenceVideo model (values: direct, youtube, vimeo)
+   155→- Ran `bun run db:push` — schema synced successfully
+   156→- Ran `bun run db:generate` — Prisma client regenerated with platform field
+   157→- Updated src/lib/types.ts:
+   158→  - Added `platform: VideoPlatform` to ReferenceVideo interface
+   159→  - Added `platform?: VideoPlatform` to PlayingVideo interface
+   160→  - Added `VideoPlatform = 'direct' | 'youtube' | 'vimeo'` type
+   161→- Created src/app/api/upload/image/route.ts: POST handler for local file upload (saves to /storage/images with UUID filename) or external URL storage. Validates promptId, image type (jpeg/png/gif/webp/svg/bmp), prompt existence.
+   162→- Created src/app/api/upload/video/route.ts: POST handler with platform detection:
+   163→  - extractYouTubeId() — handles youtube.com/watch?v=, youtu.be/, /embed/, /shorts/, /v/ formats
+   164→  - extractVimeoId() — handles vimeo.com/{id}, vimeo.com/video/{id}, player.vimeo.com/video/{id}
+   165→  - detectPlatform() — auto-detects from URL
+   166→  - Supports explicit platform choice (auto/youtube/vimeo/direct) via form data
+   167→  - For YouTube: stores canonical URL https://www.youtube.com/watch?v={id}, fileName "YouTube · {id}"
+   168→  - For Vimeo: stores https://vimeo.com/{id}, fileName "Vimeo · {id}"
+   169→  - For Direct: stores raw URL, fileName from URL path
+   170→  - Local upload: saves to /storage/videos with UUID filename, platform='direct'
+   171→  - Validates video type (mp4/webm/mov/ogg/mkv)
+   172→- Created src/lib/video-platform.ts: shared helpers
+   173→  - extractYouTubeId, extractVimeoId
+   174→  - youtubeEmbedUrl (with autoplay, rel=0, modestbranding)
+   175→  - vimeoEmbedUrl (with autoplay)
+   176→  - youtubeThumbnail (hqdefault.jpg from img.youtube.com)
+   177→  - resolveVideoThumbnail, resolveEmbedUrl
+   178→- Updated src/app/api/import-export/route.ts:
+   179→  - Bumped version to 1.2
+   180→  - Export now includes `platform` field for each reference video
+   181→  - Import now reads `platform` field (defaults to 'direct' for v1.0/1.1 imports)
+   182→- Rewrote src/components/media-upload.tsx:
+   183→  - Added Platform dropdown (Select) for video URL uploads with 4 options: Auto-detect, YouTube, Vimeo, Direct File (.mp4)
+   184→  - Dynamic placeholder based on selected platform (e.g., "Paste YouTube link..." for youtube)
+   185→  - Helper text for auto-detect mode
+   186→  - Platform badge on existing video files (red YouTube badge, cyan Vimeo badge, gray File badge)
+   187→  - Sends `platform` form field to upload endpoint
+   188→  - Better error handling (shows server error message in toast)
+   189→- Rewrote src/components/video-player-modal.tsx:
+   190→  - If platform is youtube or vimeo → renders <iframe> embed (16:9 aspect ratio) with allowFullScreen, autoplay
+   191→  - If platform is direct → renders native <video> with controls + autoplay
+   192→  - Header shows platform badge ("Reference · youtube" etc.)
+   193→  - Platform icon (Youtube/Video/Film) in header
+   194→- Updated src/components/prompt-card.tsx handlePlay: passes platform field to setPlayingVideo
+   195→- Updated src/components/prompt-detail.tsx:
+   196→  - handlePlayVideo now accepts platform parameter
+   197→  - Reference video list renders platform-aware thumbnails:
+   198→    - Direct: <video> element preview
+   199→    - YouTube: <img> with hqdefault thumbnail from img.youtube.com
+   200→    - Vimeo: gradient placeholder with Vimeo icon (Vimeo thumbs need API call)
+   201→  - Platform badge overlay on each video card (top-left)
+   202→  - Platform icon in footer row
+   203→  - Passes platform to handlePlayVideo
+   204→- Restarted dev server (had to regenerate Prisma client + clear stale globalThis.prisma cache)
+   205→
+   206→Verification (curl + Agent Browser):
+   207→- POST /api/upload/video with YouTube URL (auto-detect) → platform: youtube, fileName: "YouTube · dQw4w9WgXcQ" ✓
+   208→- POST /api/upload/video with Vimeo URL (auto-detect) → platform: vimeo, fileName: "Vimeo · 76979871" ✓
+   209→- POST /api/upload/video with direct .mp4 URL (auto-detect) → platform: direct, fileName: "clip.mp4" ✓
+   210→- POST /api/upload/image and /api/upload/video no-longer return 404 ✓
+   211→- Agent Browser: page renders, opened prompt detail → "Reference Videos (3)" showing YouTube/Vimeo/direct entries with platform badges ✓
+   212→- Clicked YouTube video → modal opened with iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1" ✓
+   213→- Modal header: "YouTube · dQw4w9WgXcQ" + "Reference · Youtube" badge ✓
+   214→- New Prompt dialog → video URL upload → Platform dropdown shows: Auto-detect, YouTube, Vimeo, Direct File (.mp4) ✓
+   215→- Cleaned up test reference videos via DELETE API
+   216→- `bun run lint` → zero errors
+   217→
+   218→Stage Summary:
+   219→- New files: src/app/api/upload/image/route.ts, src/app/api/upload/video/route.ts, src/lib/video-platform.ts
+   220→- Modified: prisma/schema.prisma (platform field), src/lib/types.ts (VideoPlatform type), src/app/api/import-export/route.ts (v1.2 with platform), src/components/media-upload.tsx (Platform dropdown + badges), src/components/video-player-modal.tsx (iframe embed), src/components/prompt-card.tsx (pass platform), src/components/prompt-detail.tsx (platform-aware thumbnails + badges)
+   221→- Users can now add reference videos from: YouTube (any link format), Vimeo (any link format), Direct file URLs (.mp4/.webm), or Local upload — with auto-detection or explicit platform choice
+   222→- YouTube/Vimeo play in an embedded iframe player; direct/local files play in native HTML5 video player
+   223→- Lint: zero errors. Dev server: running on port 3000.
+   224→
+   225→---
+   226→Task ID: pwa-1
+   227→Agent: main (Z.ai Code)
+   228→Task: Fix PWA install icon to match app branding + add install discovery prompt
+   229→
+   230→Work Log:
+   231→- Found app icon was pointing to generic Z.ai logo (https://z-cdn.chatglm.cn/z-ai/static/logo.svg) in layout.tsx, causing installed-app icon to mismatch the header logo
+   232→- Authored brand SVG icons: public/icon.svg (Film glyph on blue→teal gradient rounded square + accent dot) and public/icon-maskable.svg (full-bleed for Android adaptive icons)
+   233→- Rasterized via agent-browser (sharp native lib unavailable): icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png, apple-touch-icon.png (180), favicon-32.png
+   234→- Created public/manifest.webmanifest with name/short_name/start_url/scope/display:standand/theme_color/icons(any+maskable)
+   235→- Updated src/app/layout.tsx metadata: manifest link, full icon set (32/192/512/svg), apple-touch-icon, appleWebApp config, formatDetection; added Viewport export with themeColor + viewportFit:cover for iOS safe area
+   236→- Created src/components/install-prompt.tsx: captures beforeinstallprompt (Chrome/Edge/Android), shows iOS Share→Add to Home Screen hint (iOS never fires the event), 14-day dismiss persistence in localStorage, never shows in standalone mode, spring-animated bottom sheet
+   237→- Verified via agent-browser: manifest served (200 application/manifest+json), all icons 200, all <link> tags present in head, install prompt renders on simulated beforeinstallprompt with Install/Not now/X buttons, dismiss persists, no console errors
+   238→- Verified icon visually via VLM (glm-4.6v): confirms rounded square + blue→teal gradient + white film/grid symbol + accent dot — matches header logo
+   239→
+   240→Stage Summary:
+   241→- App is now a valid installable PWA with on-brand icons (Film glyph + blue/teal gradient) at all required sizes
+   242→- iOS users get "Share → Add to Home Screen" hint; Chrome/Edge/Android users get native install prompt
+   243→- Dismiss is remembered 14 days; prompt suppressed once running standalone or already installed
+   244→- All lint clean, dev server healthy, no runtime errors
+   245→
+   246→---
+   247→Task ID: features-2
+   248→Agent: main (Z.ai Code)
+   249→Task: Implement 6 features (#13 negative-prompt suggest, #15 smart thumbnail with manual override, #16 video player controls, #17 grid/list view, #18 image lightbox, #22 unsaved-changes confirm) + new "Hide from All Prompts" feature
+   250→
+   251→Work Log:
+   252→- Schema: added isHidden (bool, default false), thumbnailType (auto|image|video, default auto), thumbnailMediaId (nullable) to Prompt; ran prisma db push + generate
+   253→- Types: extended Prompt + CreatePromptData with new fields; added ViewMode + ThumbnailType types
+   254→- Store: added viewMode/showHidden state + setters; added setHidden + setThumbnail actions; fetchPrompts now sends categoryId + showHidden params; setCategoryFilter + setShowHidden trigger re-fetch; updatePrompt re-fetches when isHidden/categoryId change; setHidden re-fetches
+   255→- Backend GET /api/prompts: hidden prompts excluded from "All" view unless showHidden=true; hidden prompts ARE shown when a specific categoryId is selected (they live in their category)
+   256→- Backend POST/PUT /api/prompts: accept isHidden, thumbnailType, thumbnailMediaId
+   257→- Backend import-export: round-trip isHidden/thumbnailType/thumbnailMediaId (version bumped to 1.3)
+   258→- New API /api/prompts/suggest-negative: uses z-ai LLM to generate 8-14 comma-separated negative terms tailored to prompt+style+category; returns fallback list on error
+   259→- New lib/thumbnail.ts: resolveThumbnail() helper implementing the #15 spec — auto = video-first (autoplay direct files, poster for YouTube/Vimeo) else image else placeholder; respects thumbnailType override + thumbnailMediaId pin
+   260→- PromptCard rewrite: renders resolved thumbnail (image, autoplaying muted loop video, or YouTube poster); grid + list layouts driven by store viewMode; Hidden badge; thumbnail-source picker dropdown (video/image/auto); hide toggle in color-label menu; onImageZoom prop for lightbox
+   261→- VideoPlayerModal rewrite: split into outer + keyed DirectVideoPlayer inner; loop/mute/speed controls (0.5x-2x) for direct videos; defaults loop=on muted=on; YouTube/Vimeo keep native iframe controls
+   262→- ImageLightbox: full-screen viewer with zoom (0.5x-4x via +/-/0 keys), prev/next (arrow keys), Esc to close; keyed inner component resets state per open
+   263→- PromptDialog rewrite: form-state object pattern; "Suggest negative" button calls LLM API and merges/dedupes results; Hide toggle (Switch component) with explanatory copy; unsaved-changes detection via JSON.stringify diff + AlertDialog confirm on cancel/outside-click/escape; "Unsaved changes" badge in title
+   264→- PromptDetail: reference images now clickable to open lightbox; thumbnail-source picker + hide toggle added to "more" menu; "Hidden" indicator in metadata
+   265→- page.tsx: grid/list view toggle (desktop segmented control + mobile icon button); show-hidden toggle (only in All view); amber notice banner when showHidden active; ImageLightbox instance; passes onImageZoom to PromptCard
+   266→- Agent Browser verified end-to-end on desktop + mobile (iPhone 14): Suggest negative works (LLM returns terms, merged into field); unsaved-changes confirm appears on Cancel with edits; Hide toggle: prompt disappears from All Prompts (count 0, empty state), appears in Cinematic category with Hidden badge, Show-hidden toggle reveals it in All view; grid<->list toggle switches layout classes; video player shows loop/mute/speed controls with correct defaults (loop=true, muted=true, rate=1, playing)
+   267→- Lint clean; dev server healthy; no console/runtime errors
+   268→
+   269→Stage Summary:
+   270→- 6 requested features + 1 new feature all implemented and browser-verified
+   271→- PWA/data integrity maintained (import/export preserves new fields, version 1.3)
+   272→- All new state is server-side filtered (hidden prompts) so refresh keeps consistent view
+   273→- Thumbnail logic exactly matches user spec: video uploaded -> video thumbnail + autoplay; image uploaded -> image thumbnail; manual override available on card + detail sheet
+   274→
+   275→---
+   276→Task ID: bugfix-cat-prompt-create
+   277→Agent: main (Z.ai Code)
+   278→Task: Fix "can't create new category/subcategory/prompt" bug reported by user
+   279→
+   280→Work Log:
+   281→- Read dev.log + worklog.md to understand prior state (features #13/#15/#16/#17/#18/#22 + Hide toggle already implemented by prior agent)
+   282→- Inspected category-dropdown.tsx, prompt-dialog.tsx, store.ts, page.tsx
+   283→- Tested via Agent Browser (desktop 1280x800 + mobile iPhone 14): category creation, subcategory creation, prompt creation, Select-inside-Dialog — ALL worked in headless Chromium
+   284→- Verified backend via curl: POST /api/categories returns 201, DB shows categories persisting (including user's "Orthi" created earlier)
+   285→- Diagnosis: classic Radix UI DropdownMenu -> Dialog focus race condition. The "New Category" DropdownMenuItem used `onClick={() => setIsCreateOpen(true)}`. When a DropdownMenuItem opens a Dialog, the menu's auto-close + focus-return races with the Dialog's mount + focus-trap. This is notoriously browser/timing-dependent: works in headless Chromium but fails intermittently in real Chrome (especially mobile/slower devices), causing the dialog to never open or open-then-instantly-close. The user's "Orthi" category existing proves creation worked SOMETIMES (intermittent) — exactly the race's signature.
+   286→- The "New Prompt" button is a direct header button (no dropdown), so it was NOT affected by the race — the user's prompt-creation complaint was frustration spillover / they wanted to organize prompts into new categories they couldn't create.
+   287→- Applied the robust Radix-recommended fix in category-dropdown.tsx:
+   288→  - Added controlled `menuOpen` state; made `<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>` controlled
+   289→  - Changed "New Category" DropdownMenuItem from `onClick` to `onSelect` with `e.preventDefault()` (prevents menu auto-close/focus-return), then `setMenuOpen(false)` to close the menu, then `requestAnimationFrame(() => setIsCreateOpen(true))` to mount the dialog on the NEXT frame — after the menu has fully unmounted. This eliminates the focus race entirely.
+   290→  - Also reset `menuOpen=false` in handleCreate success path for cleanliness.
+   291→- Verified other DropdownMenuItem usages are safe: prompt-card.tsx + prompt-detail.tsx items only fire async store actions (no dialog mount) OR already use the correct `onSelect={e => e.preventDefault()}` pattern (prompt-detail delete AlertDialog). No other dropdown->Dialog races exist.
+   292→- Agent Browser re-verification (desktop): created top-level "Portrait" category (toast "Category created", appeared in dropdown); created subcategory "Close-up" under Portrait via Parent Select inside dialog (toast appeared, nested in tree); created a prompt via New Prompt button (toast "Prompt created", #002 appeared in grid). All flows reliable across repeated attempts.
+   293→- Cleaned up all test data (Portrait, Close-up, test prompts). DB restored to: 6 categories (Animation, Cinematic, General, Nature, Orthi, Slow Motion) + 1 demo prompt (#001 Golden Hour Drone Sweep).
+   294→- `bun run lint` -> zero errors, zero warnings.
+   295→
+   296→Stage Summary:
+   297→- Root cause: Radix DropdownMenu->Dialog focus race on the "New Category" menu item (intermittent in real browsers, undetectable in headless Chromium).
+   298→- Fix: controlled dropdown + `onSelect` preventDefault + `requestAnimationFrame`-deferred dialog open in src/components/category-dropdown.tsx.
+   299→- Category, subcategory, and prompt creation now all work reliably.
+   300→- No other dropdown->Dialog races found in the codebase.
+   301→
+   302→---
+   303→Task ID: vercel-db-fix
+   304→Agent: main (Z.ai Code)
+   305→Task: Fix "category create fails on Vercel" — SQLite is read-only on serverless
+   306→
+   307→Work Log:
+   308→- Diagnosed: project uses provider="sqlite" with a local file (db/custom.db). On Vercel's serverless platform the filesystem is READ-ONLY, so INSERT (create category/prompt) silently fails. Also no postinstall:prisma generate, and .env (with DATABASE_URL) is gitignored so Vercel had no DB config at all.
+   309→- Installed @prisma/adapter-libsql@7.8.0 + @libsql/client@0.17.4 (Turso driver adapter for Prisma).
+   310→- Rewrote src/lib/db.ts: detects DATABASE_URL scheme. If "libsql://" → uses PrismaLibSql adapter (Turso, works on Vercel). Otherwise → plain PrismaClient with file SQLite (local dev unchanged). Reduced query logging in production to ['error'].
+   311→- Note: export is `PrismaLibSql` (lowercase q), NOT `PrismaLibSQL` — fixed import after initial Turbopack "export doesn't exist" error.
+   312→- package.json: added "postinstall": "prisma generate || true" (critical for Vercel build to have the Prisma client). Simplified "build" to just "next build" (removed cp-to-standalone commands that were for the sandbox's self-hosted server, not needed on Vercel and could break the build).
+   313→- .gitignore: added `!.env.example` exception so the template is committed.
+   314→- Created .env.example documenting both local (file: SQLite) and production (libsql:// Turso) configs.
+   315→- Verified locally: dev server starts clean, GET /api/categories 200, POST /api/categories 201 (category created), DELETE works. Lint zero errors. Local file-based DB flow untouched.
+   316→- No Prisma schema change needed — Turso is SQLite-compatible, provider stays "sqlite".
+   317→
+   318→Stage Summary:
+   319→- Root cause of Vercel failure: SQLite file writes are impossible on Vercel's read-only serverless filesystem.
+   320→- Fix: conditional Turso (libSQL) driver adapter in src/lib/db.ts. Same schema, local dev unchanged, production uses hosted DB.
+   321→- package.json now has postinstall:prisma generate (Vercel build requirement).
+   322→- User must: create a free Turso DB, set DATABASE_URL + DATABASE_AUTH_TOKEN on Vercel, run `bun run db:push` once against Turso. Step-by-step guide provided in chat.
+   323→- Known remaining Vercel limitation (pre-existing, out of scope): local file uploads to storage/ are also read-only on Vercel — URL-based references (YouTube/Vimeo/.mp4/image URLs) work; local file upload needs Vercel Blob (future work).
+   324→
+   325→---
+   326→Task ID: any-url-references
+   327→Agent: main (Z.ai Code)
+   328→Task: (1) Confirm Vercel DB fix is solid for category creation. (2) Make reference media accept ANY URL — not just YouTube/Vimeo/mp4 but any web page link; play inline if possible, otherwise provide "Open original page" button. Save every possible URL.
+   329→
+   330→Work Log:
+   331→- Confirmed Vercel DB fix from previous task (vercel-db-fix) is in place: src/lib/db.ts uses Turso (libSQL) adapter when DATABASE_URL starts with libsql://, falls back to local SQLite file otherwise. package.json has postinstall:prisma generate. .env.example documents both configs.
+   332→- Discovered the /api/upload/image and /api/upload/video routes were MISSING (worklog Task 10 claimed they were created but they were gone). The media-upload component was calling endpoints that 404 — reference media couldn't be added at all.
+   333→- types.ts: added 'link' to VideoPlatform type (now: 'direct' | 'youtube' | 'vimeo' | 'link')
+   334→- video-platform.ts: added classifyVideoUrl() — classifies ANY URL into youtube/vimeo/direct/link based on URL patterns. Updated resolveEmbedUrl() to return the raw URL for 'link' platform (try iframe). Added urlHostname() helper.
+   335→- Created /api/upload/image/route.ts: accepts FormData (promptId, storageType, externalUrl/file). For external: accepts ANY URL (no extension validation). For local: saves to storage/images/ with uuid, catches fs errors (read-only on Vercel → clear error message). Creates ReferenceImage record.
+   336→- Created /api/upload/video/route.ts: accepts FormData (promptId, storageType, externalUrl/file, platform). Auto-classifies URL via classifyVideoUrl(). Canonicalizes YouTube/Vimeo URLs. For non-video/non-YouTube/non-Vimeo URLs → platform 'link'. ALWAYS accepts any URL. Creates ReferenceVideo record.
+   337→- media-upload.tsx: added onAdded callback (parent refetches prompt after upload). Added 'link' platform badge (amber Globe icon). Updated placeholder text to "Paste any video/page link — YouTube, Vimeo, .mp4, or any website...". Added helper text explaining auto-detect accepts any link. For images: accepts any URL, img onError shows fallback with Globe icon + "Open ↗" link.
+   338→- store.ts: added refreshPrompt(id) action — fetches single prompt by id, updates prompt list + editingPrompt + selectedPrompt. Used after media uploads so the UI updates immediately.
+   339→- prompt-dialog.tsx: wired onAdded={() => refreshPrompt(editingPrompt.id)} to both MediaUpload components. Added platform prop to video existingFiles mapping.
+   340→- video-player-modal.tsx: handles 'link' platform — renders iframe with sandbox, plus a prominent "Open original page ↗" button overlay (always visible) so users can escape if the site blocks framing (X-Frame-Options). Added Globe + ExternalLink icons.
+   341→- prompt-detail.tsx: reference videos list now handles 'link' platform — shows amber Globe placeholder card with hostname + "Click to open". Image list now has onError fallback (Globe + Open link) for non-image URLs. Platform badge shows "Web Link" for link type.
+   342→- thumbnail.ts: 'link' platform videos don't autoplay (only direct files do). Falls through to the card's Globe placeholder renderer.
+   343→- prompt-card.tsx: handlePlay now casts platform to include 'link'. Thumbnail renderer has a new branch for 'link' platform — shows Globe icon + hostname with a play affordance (clicking opens the player modal).
+   344→
+   345→Verification (curl + Agent Browser):
+   346→- curl API tests: YouTube URL → platform=youtube ✓; BBC news page → platform=link ✓; direct .mp4 → platform=direct ✓; Vimeo → platform=vimeo ✓; image URL → accepted ✓; non-image URL (github.com) as image → accepted (with UI fallback) ✓
+   347→- Agent Browser: created test prompt, edited it, switched to video URL tab, pasted YouTube/BBC/mp4 URLs → all 3 saved (toast "Video added successfully"), API confirmed 3 reference videos with correct platforms
+   348→- Dev log: zero errors during all interactions
+   349→- Lint: zero errors
+   350→
+   351→Stage Summary:
+   352→- Vercel category creation: SOLVED (Turso adapter in db.ts + postinstall:prisma generate). User must set DATABASE_URL + DATABASE_AUTH_TOKEN on Vercel per the deployment guide.
+   353→- Any-URL references: SOLVED. New 'link' platform type. Any URL is accepted and saved. Known video platforms (YouTube/Vimeo) embed inline. Direct video files play in native player. Arbitrary web pages try iframe embed with an always-visible "Open original page" escape button. Non-image URLs saved as images show a Globe fallback with Open link.
+   354→- Files created: src/app/api/upload/image/route.ts, src/app/api/upload/video/route.ts
+   355→- Files modified: src/lib/types.ts, src/lib/video-platform.ts, src/lib/store.ts, src/lib/thumbnail.ts, src/components/media-upload.tsx, src/components/prompt-dialog.tsx, src/components/video-player-modal.tsx, src/components/prompt-detail.tsx, src/components/prompt-card.tsx
+   356→- Known Vercel limitation: local FILE uploads (not URL) save to storage/ which is read-only on Vercel — returns a clear error suggesting URL-based upload instead. URL-based uploads work on both local and Vercel.
+   357→
