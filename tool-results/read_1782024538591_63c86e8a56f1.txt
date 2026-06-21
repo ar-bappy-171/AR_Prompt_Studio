@@ -1,0 +1,599 @@
+     1→'use client';
+     2→
+     3→import { useState } from 'react';
+     4→import {
+     5→  Camera,
+     6→  Film,
+     7→  Pencil,
+     8→  Play,
+     9→  Trash2,
+    10→  Image as ImageIcon,
+    11→  Video,
+    12→  Copy,
+    13→  Hash,
+    14→  Star,
+    15→  Sparkles,
+    16→  MoreHorizontal,
+    17→  Youtube,
+    18→  EyeOff,
+    19→  Check,
+    20→  Globe,
+    21→  ExternalLink,
+    22→} from 'lucide-react';
+    23→import {
+    24→  Sheet,
+    25→  SheetContent,
+    26→  SheetHeader,
+    27→  SheetTitle,
+    28→  SheetDescription,
+    29→} from '@/components/ui/sheet';
+    30→import { Button } from '@/components/ui/button';
+    31→import { Badge } from '@/components/ui/badge';
+    32→import { Separator } from '@/components/ui/separator';
+    33→import { ScrollArea } from '@/components/ui/scroll-area';
+    34→import { StatusBadge } from '@/components/status-badge';
+    35→import {
+    36→  AlertDialog,
+    37→  AlertDialogAction,
+    38→  AlertDialogCancel,
+    39→  AlertDialogContent,
+    40→  AlertDialogDescription,
+    41→  AlertDialogFooter,
+    42→  AlertDialogHeader,
+    43→  AlertDialogTitle,
+    44→  AlertDialogTrigger,
+    45→} from '@/components/ui/alert-dialog';
+    46→import {
+    47→  DropdownMenu,
+    48→  DropdownMenuTrigger,
+    49→  DropdownMenuContent,
+    50→  DropdownMenuItem,
+    51→  DropdownMenuSeparator,
+    52→  DropdownMenuLabel,
+    53→} from '@/components/ui/dropdown-menu';
+    54→import { usePromptStore } from '@/lib/store';
+    55→import { useTheme } from '@/lib/theme-provider';
+    56→import type { Prompt, ColorLabel, VideoPlatform, ThumbnailType } from '@/lib/types';
+    57→import { resolveVideoThumbnail } from '@/lib/video-platform';
+    58→import { ImageLightbox } from '@/components/image-lightbox';
+    59→import { toast } from 'sonner';
+    60→
+    61→function formatSerialNumber(num: number): string {
+    62→  return `#${String(num).padStart(3, '0')}`;
+    63→}
+    64→
+    65→const COLOR_DOT: Record<ColorLabel, string> = {
+    66→  none: '',
+    67→  red: 'bg-red-500',
+    68→  green: 'bg-green-500',
+    69→  yellow: 'bg-yellow-500',
+    70→  blue: 'bg-blue-500',
+    71→  purple: 'bg-purple-500',
+    72→};
+    73→
+    74→const COLOR_OPTIONS: { value: ColorLabel; label: string; dot: string }[] = [
+    75→  { value: 'none', label: 'No label', dot: 'bg-muted-foreground/40' },
+    76→  { value: 'red', label: 'Red', dot: 'bg-red-500' },
+    77→  { value: 'green', label: 'Green', dot: 'bg-green-500' },
+    78→  { value: 'yellow', label: 'Yellow', dot: 'bg-yellow-500' },
+    79→  { value: 'blue', label: 'Blue', dot: 'bg-blue-500' },
+    80→  { value: 'purple', label: 'Purple', dot: 'bg-purple-500' },
+    81→];
+    82→
+    83→export function PromptDetail() {
+    84→  const {
+    85→    selectedPrompt,
+    86→    isDetailSheetOpen,
+    87→    setDetailSheetOpen,
+    88→    setSelectedPrompt,
+    89→    setEditingPrompt,
+    90→    setGenerateDialogOpen,
+    91→    deletePrompt,
+    92→    fetchPrompts,
+    93→    toggleFavorite,
+    94→    setColorLabel,
+    95→    setHidden,
+    96→    setThumbnail,
+    97→    setPlayingVideo,
+    98→  } = usePromptStore();
+    99→  const { theme } = useTheme();
+   100→
+   101→  const [lightboxOpen, setLightboxOpen] = useState(false);
+   102→  const [lightboxStart, setLightboxStart] = useState(0);
+   103→
+   104→  if (!selectedPrompt) return null;
+   105→
+   106→  const accentBtnClass = theme === 'dark'
+   107→    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+   108→    : 'bg-blue-600 hover:bg-blue-500 text-white';
+   109→
+   110→  const tagClass = theme === 'dark'
+   111→    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+   112→    : 'bg-blue-500/10 text-blue-600 border-blue-500/20';
+   113→
+   114→  const iconAccentClass = theme === 'dark' ? 'text-emerald-400' : 'text-blue-500';
+   115→  const iconTealClass = theme === 'dark' ? 'text-teal-400' : 'text-blue-400';
+   116→  const accentText = theme === 'dark' ? 'text-emerald-400' : 'text-blue-600';
+   117→
+   118→  const genBadgeCompleted = theme === 'dark'
+   119→    ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+   120→    : 'bg-blue-500/20 text-blue-600 border-blue-500/30';
+   121→
+   122→  const handleEdit = () => {
+   123→    setDetailSheetOpen(false);
+   124→    setEditingPrompt(selectedPrompt);
+   125→  };
+   126→
+   127→  const handleGenerate = () => {
+   128→    setGenerateDialogOpen(true);
+   129→  };
+   130→
+   131→  const handleDelete = async () => {
+   132→    const success = await deletePrompt(selectedPrompt.id);
+   133→    if (success) {
+   134→      toast.success('Prompt deleted');
+   135→      setDetailSheetOpen(false);
+   136→      setSelectedPrompt(null);
+   137→      fetchPrompts();
+   138→    } else {
+   139→      toast.error('Failed to delete prompt');
+   140→    }
+   141→  };
+   142→
+   143→  const handleCopyPrompt = async () => {
+   144→    try {
+   145→      await navigator.clipboard.writeText(selectedPrompt.promptText);
+   146→      toast.success('Prompt copied to clipboard!');
+   147→    } catch {
+   148→      toast.error('Failed to copy prompt');
+   149→    }
+   150→  };
+   151→
+   152→  const handlePlayVideo = (
+   153→    url: string,
+   154→    fileName: string,
+   155→    kind: 'reference' | 'generated',
+   156→    platform: VideoPlatform = 'direct'
+   157→  ) => {
+   158→    setPlayingVideo({ url, fileName, kind, platform });
+   159→  };
+   160→
+   161→  const openLightbox = (start: number) => {
+   162→    setLightboxStart(start);
+   163→    setLightboxOpen(true);
+   164→  };
+   165→
+   166→  const setThumbType = (type: ThumbnailType) => {
+   167→    let mediaId: string | null = null;
+   168→    if (type === 'video' && selectedPrompt.referenceVideos?.length) {
+   169→      mediaId = selectedPrompt.referenceVideos[0].id;
+   170→    } else if (type === 'image' && selectedPrompt.referenceImages?.length) {
+   171→      mediaId = selectedPrompt.referenceImages[0].id;
+   172→    }
+   173→    setThumbnail(selectedPrompt, type, mediaId);
+   174→  };
+   175→
+   176→  return (
+   177→    <Sheet open={isDetailSheetOpen} onOpenChange={(open) => {
+   178→      setDetailSheetOpen(open);
+   179→      if (!open) setSelectedPrompt(null);
+   180→    }}>
+   181→      <SheetContent side="right" className="sm:max-w-lg w-full p-0 bg-card border-border/50">
+   182→        <ScrollArea className="h-full">
+   183→          <SheetHeader className="p-6 pb-4">
+   184→            <div className="flex items-start justify-between gap-4">
+   185→              <div className="space-y-1 min-w-0">
+   186→                <div className="flex items-center gap-2 flex-wrap">
+   187→                  <Hash className={`w-4 h-4 ${iconAccentClass}`} />
+   188→                  <span className={`text-sm font-bold ${accentText}`}>
+   189→                    {formatSerialNumber(selectedPrompt.serialNumber)}
+   190→                  </span>
+   191→                  {selectedPrompt.colorLabel !== 'none' && (
+   192→                    <span className={`w-3 h-3 rounded-full ${COLOR_DOT[selectedPrompt.colorLabel]}`} />
+   193→                  )}
+   194→                  <button
+   195→                    onClick={() => toggleFavorite(selectedPrompt)}
+   196→                    className={`flex items-center gap-1 text-xs ${selectedPrompt.isFavorite ? accentText : 'text-muted-foreground hover:text-foreground'}`}
+   197→                    title="Toggle favorite"
+   198→                  >
+   199→                    <Star className={`w-3.5 h-3.5 ${selectedPrompt.isFavorite ? 'fill-current' : ''}`} />
+   200→                    {selectedPrompt.isFavorite ? 'Favorite' : 'Not favorite'}
+   201→                  </button>
+   202→                </div>
+   203→                <SheetTitle className="text-lg leading-tight">{selectedPrompt.title}</SheetTitle>
+   204→                <SheetDescription className="text-xs capitalize flex items-center gap-1">
+   205→                  {selectedPrompt.categoryRef?.icon && <span>{selectedPrompt.categoryRef.icon}</span>}
+   206→                  {selectedPrompt.categoryRef?.name || selectedPrompt.category} · {selectedPrompt.style || 'No style'}
+   207→                </SheetDescription>
+   208→              </div>
+   209→              <StatusBadge status={selectedPrompt.status as Prompt['status']} />
+   210→            </div>
+   211→          </SheetHeader>
+   212→
+   213→          <div className="px-6 pb-6 space-y-5">
+   214→            {/* Actions */}
+   215→            <div className="flex gap-2">
+   216→              <Button
+   217→                size="sm"
+   218→                onClick={handleGenerate}
+   219→                className={`${accentBtnClass} gap-1.5 flex-1`}
+   220→              >
+   221→                <Sparkles className="w-3.5 h-3.5" />
+   222→                Generate
+   223→              </Button>
+   224→              <Button size="sm" variant="outline" onClick={handleEdit} className="gap-1.5">
+   225→                <Pencil className="w-3.5 h-3.5" />
+   226→                Edit
+   227→              </Button>
+   228→              {/* Color label + delete in a "more" menu for compactness */}
+   229→              <DropdownMenu>
+   230→                <DropdownMenuTrigger asChild>
+   231→                  <Button size="sm" variant="outline" className="px-2">
+   232→                    <MoreHorizontal className="w-3.5 h-3.5" />
+   233→                  </Button>
+   234→                </DropdownMenuTrigger>
+   235→                <DropdownMenuContent align="end" className="w-48 bg-card border-border/50">
+   236→                  <DropdownMenuLabel className="text-xs text-muted-foreground">Color Label</DropdownMenuLabel>
+   237→                  {COLOR_OPTIONS.map((opt) => (
+   238→                    <DropdownMenuItem
+   239→                      key={opt.value}
+   240→                      className="flex items-center gap-2 cursor-pointer py-1.5"
+   241→                      onClick={() => setColorLabel(selectedPrompt, opt.value)}
+   242→                    >
+   243→                      <span className={`w-3 h-3 rounded-full ${opt.dot}`} />
+   244→                      <span className="text-sm">{opt.label}</span>
+   245→                      {selectedPrompt.colorLabel === opt.value && (
+   246→                        <span className={`ml-auto text-xs ${accentText}`}>●</span>
+   247→                      )}
+   248→                    </DropdownMenuItem>
+   249→                  ))}
+   250→                  <DropdownMenuSeparator />
+   251→                  <DropdownMenuLabel className="text-xs text-muted-foreground">Thumbnail source</DropdownMenuLabel>
+   252→                  <DropdownMenuItem
+   253→                    className="flex items-center gap-2 cursor-pointer py-1.5"
+   254→                    disabled={(selectedPrompt.referenceVideos?.length || 0) === 0}
+   255→                    onClick={() => setThumbType('video')}
+   256→                  >
+   257→                    <Video className="w-3.5 h-3.5" />
+   258→                    <span className="text-sm flex-1">Reference video</span>
+   259→                    {selectedPrompt.thumbnailType === 'video' && <Check className={`w-3 h-3 ${accentText}`} />}
+   260→                  </DropdownMenuItem>
+   261→                  <DropdownMenuItem
+   262→                    className="flex items-center gap-2 cursor-pointer py-1.5"
+   263→                    disabled={(selectedPrompt.referenceImages?.length || 0) === 0}
+   264→                    onClick={() => setThumbType('image')}
+   265→                  >
+   266→                    <ImageIcon className="w-3.5 h-3.5" />
+   267→                    <span className="text-sm flex-1">Reference image</span>
+   268→                    {selectedPrompt.thumbnailType === 'image' && <Check className={`w-3 h-3 ${accentText}`} />}
+   269→                  </DropdownMenuItem>
+   270→                  <DropdownMenuItem
+   271→                    className="flex items-center gap-2 cursor-pointer py-1.5"
+   272→                    onClick={() => setThumbnail(selectedPrompt, 'auto', null)}
+   273→                  >
+   274→                    <Film className="w-3.5 h-3.5" />
+   275→                    <span className="text-sm flex-1">Auto</span>
+   276→                    {selectedPrompt.thumbnailType === 'auto' && <Check className={`w-3 h-3 ${accentText}`} />}
+   277→                  </DropdownMenuItem>
+   278→                  <DropdownMenuSeparator />
+   279→                  <DropdownMenuItem
+   280→                    className="flex items-center gap-2 cursor-pointer py-1.5"
+   281→                    onClick={() => setHidden(selectedPrompt, !selectedPrompt.isHidden)}
+   282→                  >
+   283→                    <EyeOff className="w-3.5 h-3.5" />
+   284→                    <span className="text-sm">{selectedPrompt.isHidden ? 'Unhide from All' : 'Hide from All Prompts'}</span>
+   285→                  </DropdownMenuItem>
+   286→                  <DropdownMenuSeparator />
+   287→                  <AlertDialog>
+   288→                    <AlertDialogTrigger asChild>
+   289→                      <DropdownMenuItem
+   290→                        className="flex items-center gap-2 cursor-pointer py-1.5 text-destructive focus:text-destructive"
+   291→                        onSelect={(e) => e.preventDefault()}
+   292→                      >
+   293→                        <Trash2 className="w-3.5 h-3.5" />
+   294→                        <span className="text-sm">Delete prompt</span>
+   295→                      </DropdownMenuItem>
+   296→                    </AlertDialogTrigger>
+   297→                    <AlertDialogContent className="bg-card border-border/50">
+   298→                      <AlertDialogHeader>
+   299→                        <AlertDialogTitle>Delete Prompt</AlertDialogTitle>
+   300→                        <AlertDialogDescription>
+   301→                          Are you sure you want to delete &quot;{selectedPrompt.title}&quot;? This action cannot be undone.
+   302→                        </AlertDialogDescription>
+   303→                      </AlertDialogHeader>
+   304→                      <AlertDialogFooter>
+   305→                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+   306→                        <AlertDialogAction onClick={handleDelete} className="bg-destructive text-white hover:bg-destructive/90">
+   307→                          Delete
+   308→                        </AlertDialogAction>
+   309→                      </AlertDialogFooter>
+   310→                    </AlertDialogContent>
+   311→                  </AlertDialog>
+   312→                </DropdownMenuContent>
+   313→              </DropdownMenu>
+   314→            </div>
+   315→
+   316→            <Separator className="bg-border/50" />
+   317→
+   318→            {/* Prompt Text */}
+   319→            <div className="space-y-2">
+   320→              <div className="flex items-center justify-between">
+   321→                <h4 className="text-sm font-medium text-foreground">Prompt</h4>
+   322→                <Button
+   323→                  size="sm"
+   324→                  variant="ghost"
+   325→                  onClick={handleCopyPrompt}
+   326→                  className="h-7 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+   327→                >
+   328→                  <Copy className="w-3 h-3" />
+   329→                  Copy
+   330→                </Button>
+   331→              </div>
+   332→              <div className="rounded-lg bg-secondary/30 p-3 text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">
+   333→                {selectedPrompt.promptText}
+   334→              </div>
+   335→            </div>
+   336→
+   337→            {/* Negative Prompt */}
+   338→            {selectedPrompt.negativePrompt && (
+   339→              <div className="space-y-2">
+   340→                <h4 className="text-sm font-medium text-foreground">Negative Prompt</h4>
+   341→                <div className="rounded-lg bg-secondary/30 p-3 text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
+   342→                  {selectedPrompt.negativePrompt}
+   343→                </div>
+   344→              </div>
+   345→            )}
+   346→
+   347→            {/* Tags */}
+   348→            {selectedPrompt.tags && selectedPrompt.tags.length > 0 && (
+   349→              <div className="space-y-2">
+   350→                <h4 className="text-sm font-medium text-foreground">Tags</h4>
+   351→                <div className="flex flex-wrap gap-1.5">
+   352→                  {selectedPrompt.tags.map((tag) => (
+   353→                    <Badge key={tag.id} variant="secondary" className={tagClass}>
+   354→                      {tag.name}
+   355→                    </Badge>
+   356→                  ))}
+   357→                </div>
+   358→              </div>
+   359→            )}
+   360→
+   361→            <Separator className="bg-border/50" />
+   362→
+   363→            {/* Reference Images */}
+   364→            <div className="space-y-2">
+   365→              <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
+   366→                <Camera className={`w-4 h-4 ${iconAccentClass}`} />
+   367→                Reference Images
+   368→                <span className="text-xs text-muted-foreground">({selectedPrompt.referenceImages?.length || 0})</span>
+   369→              </h4>
+   370→              {selectedPrompt.referenceImages && selectedPrompt.referenceImages.length > 0 ? (
+   371→                <div className="grid grid-cols-2 gap-2">
+   372→                  {selectedPrompt.referenceImages.map((img, idx) => {
+   373→                    const isThumb = selectedPrompt.thumbnailMediaId === img.id ||
+   374→                      (!selectedPrompt.thumbnailMediaId && selectedPrompt.thumbnailType === 'image' && idx === 0);
+   375→                    return (
+   376→                      <button
+   377→                        key={img.id}
+   378→                        onClick={() => openLightbox(idx)}
+   379→                        className="relative rounded-lg overflow-hidden border border-border/50 bg-secondary/20 hover:border-border transition-colors text-left group/img"
+   380→                        title="Click to zoom"
+   381→                      >
+   382→                        <div className="aspect-square relative">
+   383→                          <img
+   384→                            src={img.url}
+   385→                            alt={img.fileName}
+   386→                            className="w-full h-full object-cover transition-transform group-hover/img:scale-105"
+   387→                            onError={(e) => {
+   388→                              const el = e.currentTarget;
+   389→                              el.style.display = 'none';
+   390→                              const fb = el.nextElementSibling as HTMLElement | null;
+   391→                              if (fb) fb.style.display = 'flex';
+   392→                            }}
+   393→                          />
+   394→                          <div
+   395→                            style={{ display: 'none' }}
+   396→                            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-secondary text-muted-foreground p-2"
+   397→                          >
+   398→                            <Globe className="w-5 h-5" />
+   399→                            <span className="text-[9px] truncate w-full text-center">{img.fileName}</span>
+   400→                            <a
+   401→                              href={img.url}
+   402→                              target="_blank"
+   403→                              rel="noopener noreferrer"
+   404→                              className="text-[9px] underline text-blue-500 flex items-center gap-0.5"
+   405→                              onClick={(e) => e.stopPropagation()}
+   406→                            >
+   407→                              Open <ExternalLink className="w-2.5 h-2.5" />
+   408→                            </a>
+   409→                          </div>
+   410→                          {/* Thumbnail badge */}
+   411→                          {isThumb && (
+   412→                            <span className={`absolute top-1 left-1 text-[9px] px-1.5 py-0.5 rounded ${theme === 'dark' ? 'bg-emerald-500/80' : 'bg-blue-500/80'} text-white`}>
+   413→                              Thumbnail
+   414→                            </span>
+   415→                          )}
+   416→                          {/* Zoom affordance */}
+   417→                          <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity">
+   418→                            <ImageIcon className="w-5 h-5 text-white" />
+   419→                          </div>
+   420→                        </div>
+   421→                        <div className="p-1.5">
+   422→                          <p className="text-[10px] text-muted-foreground truncate">{img.fileName}</p>
+   423→                        </div>
+   424→                      </button>
+   425→                    );
+   426→                  })}
+   427→                </div>
+   428→              ) : (
+   429→                <div className="flex flex-col items-center justify-center py-6 rounded-lg border border-dashed border-border/50 bg-secondary/20">
+   430→                  <ImageIcon className="w-6 h-6 text-muted-foreground/40 mb-1" />
+   431→                  <p className="text-xs text-muted-foreground">No reference images</p>
+   432→                </div>
+   433→              )}
+   434→            </div>
+   435→
+   436→            {/* Reference Videos — click to open in pop-up modal */}
+   437→            <div className="space-y-2">
+   438→              <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
+   439→                <Film className={`w-4 h-4 ${iconTealClass}`} />
+   440→                Reference Videos
+   441→                <span className="text-xs text-muted-foreground">({selectedPrompt.referenceVideos?.length || 0})</span>
+   442→              </h4>
+   443→              {selectedPrompt.referenceVideos && selectedPrompt.referenceVideos.length > 0 ? (
+   444→                <div className="space-y-2">
+   445→                  {selectedPrompt.referenceVideos.map((vid) => {
+   446→                    const vidPlatform = (vid.platform as VideoPlatform) || 'direct';
+   447→                    const thumb = resolveVideoThumbnail(vid.url, vidPlatform);
+   448→                    const PlatformIcon = vidPlatform === 'youtube' ? Youtube : vidPlatform === 'vimeo' ? Video : vidPlatform === 'link' ? Globe : Film;
+   449→                    return (
+   450→                      <button
+   451→                        key={vid.id}
+   452→                        onClick={() => handlePlayVideo(vid.url, vid.fileName, 'reference', vidPlatform)}
+   453→                        className="w-full rounded-lg overflow-hidden border border-border/50 bg-secondary/20 hover:border-border transition-colors text-left group/vid"
+   454→                      >
+   455→                        <div className="relative aspect-video bg-black/50">
+   456→                          {vidPlatform === 'direct' ? (
+   457→                            <video
+   458→                              src={vid.url}
+   459→                              className="w-full h-full object-cover"
+   460→                              preload="metadata"
+   461→                              muted
+   462→                            />
+   463→                          ) : thumb ? (
+   464→                            <img
+   465→                              src={thumb}
+   466→                              alt={vid.fileName}
+   467→                              className="w-full h-full object-cover"
+   468→                            />
+   469→                          ) : vidPlatform === 'link' ? (
+   470→                            <div className={`w-full h-full flex flex-col items-center justify-center gap-1 bg-gradient-to-br ${theme === 'dark' ? 'from-amber-500/15 to-secondary' : 'from-amber-500/10 to-secondary'}`}>
+   471→                              <Globe className={`w-7 h-7 ${theme === 'dark' ? 'text-amber-400' : 'text-amber-600'}`} />
+   472→                              <span className="text-[10px] text-muted-foreground px-2 text-center truncate max-w-full">{vid.fileName}</span>
+   473→                              <span className="text-[9px] text-muted-foreground/70 flex items-center gap-1">
+   474→                                <ExternalLink className="w-2.5 h-2.5" />
+   475→                                Click to open
+   476→                              </span>
+   477→                            </div>
+   478→                          ) : (
+   479→                            <div className={`w-full h-full flex items-center justify-center bg-gradient-to-br ${theme === 'dark' ? 'from-emerald-500/20 to-teal-500/20' : 'from-blue-500/20 to-blue-400/20'}`}>
+   480→                              <PlatformIcon className={`w-8 h-8 ${accentText}`} />
+   481→                            </div>
+   482→                          )}
+   483→                          <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/vid:opacity-100 transition-opacity">
+   484→                            <div className={`w-10 h-10 rounded-full ${theme === 'dark' ? 'bg-emerald-500/90' : 'bg-blue-500/90'} flex items-center justify-center`}>
+   485→                              <Play className="w-4 h-4 text-white fill-white" />
+   486→                            </div>
+   487→                          </div>
+   488→                          {/* Platform badge */}
+   489→                          {vidPlatform !== 'direct' && (
+   490→                            <span className="absolute top-1.5 left-1.5 flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-black/60 text-white backdrop-blur-sm">
+   491→                              <PlatformIcon className="w-2.5 h-2.5" />
+   492→                              {vidPlatform === 'youtube' ? 'YouTube' : vidPlatform === 'vimeo' ? 'Vimeo' : 'Web Link'}
+   493→                            </span>
+   494→                          )}
+   495→                        </div>
+   496→                        <div className="p-1.5 flex items-center gap-1.5">
+   497→                          <PlatformIcon className="w-3 h-3 text-muted-foreground shrink-0" />
+   498→                          <p className="text-[10px] text-muted-foreground truncate flex-1">{vid.fileName}</p>
+   499→                          <span className="text-[10px] text-muted-foreground">
+   500→                            {vidPlatform === 'link' ? 'Open' : 'Play'}
+   501→                          </span>
+   502→                        </div>
+   503→                      </button>
+   504→                    );
+   505→                  })}
+   506→                </div>
+   507→              ) : (
+   508→                <div className="flex flex-col items-center justify-center py-6 rounded-lg border border-dashed border-border/50 bg-secondary/20">
+   509→                  <Video className="w-6 h-6 text-muted-foreground/40 mb-1" />
+   510→                  <p className="text-xs text-muted-foreground">No reference videos</p>
+   511→                </div>
+   512→              )}
+   513→            </div>
+   514→
+   515→            <Separator className="bg-border/50" />
+   516→
+   517→            {/* Generated Videos — click to open in pop-up modal */}
+   518→            <div className="space-y-2">
+   519→              <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
+   520→                <Sparkles className={`w-4 h-4 ${iconAccentClass}`} />
+   521→                Generated Videos
+   522→                <span className="text-xs text-muted-foreground">({selectedPrompt.generatedVideos?.length || 0})</span>
+   523→              </h4>
+   524→              {selectedPrompt.generatedVideos && selectedPrompt.generatedVideos.length > 0 ? (
+   525→                <div className="space-y-2">
+   526→                  {selectedPrompt.generatedVideos.map((gen) => (
+   527→                    <button
+   528→                      key={gen.id}
+   529→                      onClick={() => handlePlayVideo(gen.url, gen.fileName, 'generated')}
+   530→                      className="w-full rounded-lg overflow-hidden border border-border/50 bg-secondary/20 hover:border-border transition-colors text-left group/gen"
+   531→                    >
+   532→                      <div className="relative aspect-video bg-black/50">
+   533→                        <video
+   534→                          src={gen.url}
+   535→                          className="w-full h-full object-cover"
+   536→                          preload="metadata"
+   537→                          muted
+   538→                        />
+   539→                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/gen:opacity-100 transition-opacity">
+   540→                          <div className={`w-10 h-10 rounded-full ${theme === 'dark' ? 'bg-emerald-500/90' : 'bg-blue-500/90'} flex items-center justify-center`}>
+   541→                            <Play className="w-4 h-4 text-white fill-white" />
+   542→                          </div>
+   543→                        </div>
+   544→                      </div>
+   545→                      <div className="p-2 flex items-center justify-between">
+   546→                        <p className="text-xs text-muted-foreground truncate">{gen.fileName}</p>
+   547→                        <Badge variant="outline" className={`text-[10px] ${
+   548→                          gen.status === 'completed' ? genBadgeCompleted : 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30'
+   549→                        }`}>
+   550→                          {gen.status}
+   551→                        </Badge>
+   552→                      </div>
+   553→                    </button>
+   554→                  ))}
+   555→                </div>
+   556→              ) : (
+   557→                <div className="flex flex-col items-center justify-center py-6 rounded-lg border border-dashed border-border/50 bg-secondary/20">
+   558→                  <Film className="w-6 h-6 text-muted-foreground/40 mb-1" />
+   559→                  <p className="text-xs text-muted-foreground">No generated videos yet</p>
+   560→                  <Button
+   561→                    size="sm"
+   562→                    variant="ghost"
+   563→                    onClick={handleGenerate}
+   564→                    className={`mt-2 ${theme === 'dark' ? 'text-emerald-400 hover:bg-emerald-500/10' : 'text-blue-500 hover:bg-blue-500/10'} text-xs h-7`}
+   565→                  >
+   566→                    Generate one now
+   567→                  </Button>
+   568→                </div>
+   569→              )}
+   570→            </div>
+   571→
+   572→            {/* Metadata */}
+   573→            <Separator className="bg-border/50" />
+   574→            <div className="text-xs text-muted-foreground space-y-1">
+   575→              <p>Serial: {formatSerialNumber(selectedPrompt.serialNumber)}</p>
+   576→              <p>Created: {new Date(selectedPrompt.createdAt).toLocaleDateString()}</p>
+   577→              <p>Updated: {new Date(selectedPrompt.updatedAt).toLocaleDateString()}</p>
+   578→              {selectedPrompt.isHidden && (
+   579→                <p className="flex items-center gap-1 text-amber-500">
+   580→                  <EyeOff className="w-3 h-3" />
+   581→                  Hidden from All Prompts (visible only in its category)
+   582→                </p>
+   583→              )}
+   584→            </div>
+   585→          </div>
+   586→        </ScrollArea>
+   587→      </SheetContent>
+   588→
+   589→      {/* Image lightbox (#18) */}
+   590→      <ImageLightbox
+   591→        images={(selectedPrompt.referenceImages ?? []).map((im) => ({ url: im.url, fileName: im.fileName }))}
+   592→        open={lightboxOpen}
+   593→        startIndex={lightboxStart}
+   594→        onClose={() => setLightboxOpen(false)}
+   595→      />
+   596→    </Sheet>
+   597→  );
+   598→}
+   599→
